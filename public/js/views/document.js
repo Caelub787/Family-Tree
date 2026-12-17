@@ -1,8 +1,8 @@
 import { api } from '../api.js';
-import { isFamily, canUseAI, aiReady } from '../app.js';
+import { isFamily, isEditor, canUseAI, aiReady } from '../app.js';
 import {
   html, setHTML, $, $$, openModal, formData, showError, toast, confirmDialog, personPicker, fileSize, docIcon,
-  renderRichText, invalidatePeople, busy, icon,
+  renderRichText, invalidatePeople, busy, icon, shortDate,
 } from '../ui.js';
 
 let stop = null;
@@ -74,11 +74,14 @@ export async function render(app, { params }) {
           ${showAiBox ? html`<div class="ai-box">
             <div class="ai-box-head">
               <h3>${icon('sparkle')} What the AI found</h3>
-              ${canUseAI() ? html`<button class="btn btn-small" id="ai-read" ${aiBusy ? 'disabled' : ''}>${d.ai_status === 'done' ? 'Read again' : 'Read it'}</button>` : ''}
+              ${d.ai_status === 'done'
+                ? (isEditor() && aiReady() ? html`<button class="btn btn-small" id="ai-read" data-again="1" ${aiBusy ? 'disabled' : ''}>Read again</button>` : '')
+                : (canUseAI() ? html`<button class="btn btn-small" id="ai-read" ${aiBusy ? 'disabled' : ''}>Read it</button>` : '')}
             </div>
             <div id="ai-status">
               ${aiBusy ? html`<p><span class="spinner"></span> The AI is reading this now...</p>` : ''}
-              ${d.ai_status === 'error' ? html`<div class="notice notice-error small">${d.ai_error}</div>` : ''}
+              ${d.ai_status === 'done' ? html`<p class="muted small memory-note">${icon('check')} Read${shortDate(d.ai_updated_at) ? ` on ${shortDate(d.ai_updated_at)}` : ''} and saved to the AI's memory. It won't read this file again unless an editor asks it to.</p>` : ''}
+              ${d.ai_error && !aiBusy ? html`<div class="notice notice-error small">${d.ai_status === 'done' ? 'Reading it again did not work, so the first reading was kept. ' : ''}${d.ai_error}</div>` : ''}
               ${d.ai_status === 'none' ? html`<p class="muted small">${aiReady() ? 'Not read yet.' : 'The AI is not set up on this site.'}</p>` : ''}
             </div>
             ${d.ai_summary ? html`<div class="prose">${renderRichText(d.ai_summary)}</div>` : ''}
@@ -147,9 +150,21 @@ export async function render(app, { params }) {
   const aiBtn = $('#ai-read');
   if (aiBtn) {
     aiBtn.onclick = async () => {
+      const again = !!aiBtn.dataset.again;
+      if (again) {
+        const when = shortDate(d.ai_updated_at);
+        const ok = await confirmDialog(`The AI already read this${when ? ` on ${when}` : ''} and saved what it found. Reading it again sends the file to the AI again, which costs money. Only do this if the first reading looks wrong.`,
+          { okText: 'Read it again', title: 'Read this again?' });
+        if (!ok) return;
+      }
       busy(aiBtn, true, 'Starting...');
       try {
-        await api.post(`/api/documents/${d.id}/ai`);
+        const r = await api.post(`/api/documents/${d.id}/ai`, again ? { force: true } : {});
+        if (r.status === 'remembered') {
+          toast('The AI already read this exact file before, so it used what it saved. No cost.', 'success', 6000);
+          refresh();
+          return;
+        }
         setHTML($('#ai-status'), html`<p><span class="spinner"></span> The AI is reading this now. It usually takes under a minute.</p>`);
         watchDocument(d.id, refresh);
       } catch (err) {

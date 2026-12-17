@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { isEditor, isFamily, aiReady } from '../app.js';
-import { html, setHTML, $, $$, docCard, getPeopleList, showError, toast, plural, icon } from '../ui.js';
+import { html, setHTML, $, $$, docCard, getPeopleList, showError, toast, plural, icon, readAllMessage } from '../ui.js';
 
 const PAGE = 60;
 
@@ -108,8 +108,8 @@ export async function render(app, { query }) {
   if (readAll) {
     readAll.onclick = async () => {
       try {
-        const { queued } = await api.post('/api/ai/read-all');
-        toast(`The AI is reading ${plural(queued, 'item')} in the background. Check back in a few minutes.`, 'success', 7000);
+        const r = await api.post('/api/ai/read-all');
+        toast(readAllMessage(r), 'success', 7000);
         readAll.closest('.notice').remove();
         load(true);
       } catch (err) {

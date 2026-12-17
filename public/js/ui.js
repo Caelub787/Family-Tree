@@ -104,6 +104,24 @@ export function yourRel(rel) {
   return `Your ${rel}`;
 }
 
+// Dates saved by the server, like "2026-12-03 14:05:00" (UTC) or an ISO string.
+export function shortDate(value) {
+  if (!value) return '';
+  let s = String(value);
+  if (/^\d{4}-\d\d-\d\d \d/.test(s)) s = `${s.replace(' ', 'T')}Z`;
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+// What to say after asking the AI to read everything it has not read yet.
+export function readAllMessage({ queued = 0, remembered = 0 } = {}) {
+  const parts = [];
+  if (queued) parts.push(`The AI is reading ${plural(queued, 'item')} in the background. Check back in a few minutes.`);
+  if (remembered) parts.push(`${plural(remembered, 'item was', 'items were')} already in its memory, so ${remembered === 1 ? 'it was' : 'they were'} filled in for free.`);
+  return parts.join(' ') || 'There was nothing new for the AI to read.';
+}
+
 export function money(n) {
   const v = Number(n || 0);
   return v < 1 && v > 0 ? `$${v.toFixed(2)}` : `$${v.toFixed(2).replace(/\.00$/, '')}`;

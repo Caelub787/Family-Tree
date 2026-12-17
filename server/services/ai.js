@@ -5,6 +5,7 @@ import { db, parseJSON, extractYear } from '../db.js';
 import { AI_ENABLED } from '../config.js';
 import { modelFor, recordUsage, checkBudget, overBudget, BUDGET_MESSAGE } from './usage.js';
 import { createJob, jobsToday } from './jobs.js';
+import { ensureHash, recall, remember, noteReuse } from './memory.js';
 import { imageForAI, isImage, uploadPath } from './files.js';
 import {
   DOC_TYPES, getDocument, linkPerson, titleFromFileName, ftsQuery, docPeople,
@@ -156,22 +157,46 @@ The family tree so far:
 ${familyIndex(true) || '(no one has been added yet)'}`;
 }
 
-export function queueDocumentReading(docId, { autoLink = true, userId = null } = {}) {
+// Asks the AI to read a document, unless it has read this exact file before.
+// Returns { status, job_id } where status is one of:
+//   queued       the AI will read it (job_id says which job)
+//   remembered   the same file was read before, so the saved reading was used for free
+//   already_read the AI already read this document (pass force to read it again)
+//   busy         it is being read right now
+//   over_budget  this month's spending limit is used up
+//   missing      no such document
+export function queueDocumentReading(docId, { autoLink = true, userId = null, force = false } = {}) {
   const doc = getDocument(docId);
-  if (!doc || overBudget()) return null;
-  if (['queued', 'running'].includes(doc.ai_status)) return null;
+  if (!doc) return { status: 'missing' };
+  if (['queued', 'running'].includes(doc.ai_status)) return { status: 'busy' };
+  if (!force) {
+    if (doc.ai_status === 'done') return { status: 'already_read' };
+    if (recallInto(doc, { autoLink })) return { status: 'remembered' };
+  }
+  if (overBudget()) return { status: 'over_budget' };
   db.prepare("UPDATE documents SET ai_status = 'queued', ai_error = '' WHERE id = ?").run(docId);
-  return createJob({
+  const jobId = createJob({
     kind: 'read_document',
     targetId: docId,
-    input: { autoLink },
+    input: { autoLink, force },
     userId,
-    run: (ctx) => readDocument(docId, ctx, { autoLink }).catch((err) => {
-      db.prepare("UPDATE documents SET ai_status = 'error', ai_error = ? WHERE id = ?")
-        .run(String(err.message || err).slice(0, 500), docId);
+    run: (ctx) => readDocument(docId, ctx, { autoLink, force }).catch((err) => {
+      // If it had a good reading before (a second read was asked for), keep that one.
+      db.prepare(`UPDATE documents SET ai_status = CASE WHEN ai_updated_at IS NULL THEN 'error' ELSE 'done' END,
+        ai_error = ? WHERE id = ?`).run(String(err.message || err).slice(0, 500), docId);
       throw err;
     }),
   });
+  return { status: 'queued', job_id: jobId };
+}
+
+// Uses a saved reading of the same file, if there is one. No AI call, no cost.
+export function recallInto(doc, { autoLink = true } = {}) {
+  const memory = recall(doc.file_hash);
+  if (!memory) return false;
+  applyReading(doc.id, memory.result, { autoLink, readAt: memory.read_at });
+  noteReuse(doc.file_hash);
+  return true;
 }
 
 async function documentContent(doc) {
@@ -191,9 +216,41 @@ async function documentContent(doc) {
   throw new Error('The AI can read photos, scans, PDF files and text files, but not this kind of file.');
 }
 
-async function readDocument(docId, ctx, { autoLink }) {
+// One read at a time per file, so two copies of the same file queued together
+// never both go to the AI: the second waits, then uses the saved reading.
+const fileLocks = new Map();
+async function lockFile(hash) {
+  const before = fileLocks.get(hash) || Promise.resolve();
+  let release;
+  const mine = new Promise((resolve) => { release = resolve; });
+  const chain = before.then(() => mine);
+  fileLocks.set(hash, chain);
+  await before;
+  return () => {
+    release();
+    if (fileLocks.get(hash) === chain) fileLocks.delete(hash);
+  };
+}
+
+async function readDocument(docId, ctx, opts) {
   const doc = getDocument(docId);
   if (!doc) throw new Error('This document was deleted.');
+  const hash = await ensureHash(doc);
+  const unlock = hash ? await lockFile(hash) : () => {};
+  try {
+    return await readDocumentNow(docId, hash, ctx, opts);
+  } finally {
+    unlock();
+  }
+}
+
+async function readDocumentNow(docId, hash, ctx, { autoLink, force = false }) {
+  const doc = getDocument(docId);
+  if (!doc) throw new Error('This document was deleted.');
+  if (!force && recallInto(doc, { autoLink })) {
+    ctx.progress(`"${doc.title}" was read before, so the saved reading was used`);
+    return { document_id: docId, remembered: true };
+  }
   if (overBudget()) throw new Error(BUDGET_MESSAGE);
   db.prepare("UPDATE documents SET ai_status = 'running' WHERE id = ?").run(docId);
   ctx.progress(`Reading "${doc.title}"`);
@@ -221,46 +278,66 @@ async function readDocument(docId, ctx, { autoLink }) {
     messages: [{ role: 'user', content }],
   });
   const message = await stream.finalMessage();
-  recordUsage(message, { jobId: ctx.id, kind: 'read_document' });
+  const cost = recordUsage(message, { jobId: ctx.id, kind: 'read_document' });
   checkStop(message);
   if (message.stop_reason === 'max_tokens') throw new Error('This document has more text than the AI could write out in one go.');
   const out = parseJSON(textOf(message), null);
   if (!out) throw new Error('The AI answer could not be understood. Please try again.');
 
-  // Fresh copy, since someone may have edited the document while the AI was reading.
+  // What the AI said last time, so a second read can swap out its own old words.
+  const before = force ? recall(hash)?.result : null;
+  // Save it to memory first, so this file never has to be read again.
+  remember(hash, { documentId: docId, model: message.model, result: out, cost });
+  if (!getDocument(docId)) throw new Error('This document was deleted.');
+  const { linked, title } = applyReading(docId, out, { autoLink, previous: before && !before.seeded ? before : null });
+  ctx.progress(`Finished reading "${title}"`);
+  return { document_id: docId, linked };
+}
+
+// Puts a reading (fresh from the AI, or from memory) onto a document.
+// Anything the family typed in themselves is kept. On a second read, "previous"
+// is the AI's last reading, and fields that still hold its old words get the new ones.
+function applyReading(docId, out, { autoLink = true, readAt = null, previous = null } = {}) {
   const now = getDocument(docId);
-  if (!now) throw new Error('This document was deleted.');
+  const people = (Array.isArray(out.people) ? out.people : []).map((p) => (
+    Number.isInteger(p?.person_id) && !getPerson(p.person_id) ? { ...p, person_id: null } : p
+  ));
   const update = {
     ai_summary: out.summary || '',
     ai_facts: JSON.stringify(Array.isArray(out.facts) ? out.facts : []),
-    ai_people: JSON.stringify(Array.isArray(out.people) ? out.people : []),
+    ai_people: JSON.stringify(people),
     ai_status: 'done',
     ai_error: '',
-    ai_updated_at: new Date().toISOString(),
+    ai_updated_at: readAt || new Date().toISOString(),
   };
-  if (!now.transcription.trim() && out.transcription) update.transcription = out.transcription;
-  if (out.title && (!now.title || now.title === titleFromFileName(now.original_name))) update.title = out.title.slice(0, 200);
-  if (now.doc_type === 'other' && DOC_TYPES[out.doc_type]) update.doc_type = out.doc_type;
-  if (!now.date_text && out.date_text) {
+  const stillAI = (field, value) => previous != null && value === String(previous[field] ?? '');
+  if (out.transcription && (!now.transcription.trim() || stillAI('transcription', now.transcription))) {
+    update.transcription = out.transcription;
+  }
+  if (out.title && (!now.title || now.title === titleFromFileName(now.original_name)
+    || (previous && now.title === String(previous.title || '').slice(0, 200)))) {
+    update.title = String(out.title).slice(0, 200);
+  }
+  if (DOC_TYPES[out.doc_type] && (now.doc_type === 'other' || stillAI('doc_type', now.doc_type))) update.doc_type = out.doc_type;
+  if (out.date_text && (!now.date_text || stillAI('date_text', now.date_text))) {
     update.date_text = out.date_text;
     update.year = extractYear(out.date_text);
   }
-  if (!now.place && out.place) update.place = out.place;
+  if (out.place && (!now.place || stillAI('place', now.place))) update.place = out.place;
   const cols = Object.keys(update);
   db.prepare(`UPDATE documents SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
     .run(...cols.map((c) => update[c]), docId);
 
   let linked = 0;
   if (autoLink) {
-    for (const p of out.people || []) {
-      if (p.confidence === 'high' && Number.isInteger(p.person_id) && getPerson(p.person_id)) {
+    for (const p of people) {
+      if (p.confidence === 'high' && Number.isInteger(p.person_id)) {
         linkPerson(docId, p.person_id);
         linked++;
       }
     }
   }
-  ctx.progress(`Finished reading "${update.title || now.title}"`);
-  return { document_id: docId, linked };
+  return { linked, title: update.title || now.title };
 }
 
 /* ------------------------------------------------------------------ */
@@ -339,8 +416,8 @@ function archiveTools({ seesPrivate, ctx }) {
 
   const readDocumentTool = betaTool({
     name: 'read_document',
-    description: 'Open one document from the family archive by its id. Returns its details and full transcription. '
-      + 'If no one has transcribed it yet, you get the image itself to look at.',
+    description: 'Open one document from the family archive by its id. Returns its details, summary and full transcription, '
+      + 'as saved when it was first read. The file itself is never sent again, so rely on this text.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -363,18 +440,8 @@ function archiveTools({ seesPrivate, ctx }) {
         doc.ai_summary && `Summary: ${doc.ai_summary}`,
         facts.length && `Facts: ${facts.join(' | ')}`,
         doc.transcription ? `Transcription:\n${doc.transcription.slice(0, 60000)}` : 'No transcription yet.',
+        doc.ai_status !== 'done' && 'The AI has not read this one yet, so only what the family typed in is known.',
       ].filter(Boolean).join('\n');
-      if (!doc.transcription && isImage(doc.mime_type)) {
-        try {
-          const img = await imageForAI(doc.file_name);
-          return [
-            { type: 'text', text },
-            { type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data } },
-          ];
-        } catch {
-          return text;
-        }
-      }
       return text;
     },
   });

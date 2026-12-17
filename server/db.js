@@ -175,6 +175,27 @@ const migrations = [
   );
   CREATE INDEX ai_usage_created ON ai_usage(created_at);
   `,
+
+  // 3: the AI's reading memory. Every file the AI reads is saved here under a
+  // fingerprint of the file itself (SHA-256), so the same file is never sent to
+  // the AI twice unless an editor asks for it. Rows stay even if the document
+  // is deleted, so uploading the same file again later costs nothing.
+  `
+  ALTER TABLE documents ADD COLUMN file_hash TEXT NOT NULL DEFAULT '';
+  CREATE INDEX documents_file_hash ON documents(file_hash);
+
+  CREATE TABLE ai_memory (
+    file_hash TEXT PRIMARY KEY,
+    document_id INTEGER,
+    model TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL,
+    cost REAL NOT NULL DEFAULT 0,
+    times_read INTEGER NOT NULL DEFAULT 1,
+    times_reused INTEGER NOT NULL DEFAULT 0,
+    read_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_reused_at TEXT
+  );
+  `,
 ];
 
 function migrate() {
@@ -191,7 +212,9 @@ migrate();
 // Any AI work that was running when the server stopped will never finish.
 db.prepare(`UPDATE jobs SET status = 'error', error = 'The server restarted before this finished. Please try again.',
   updated_at = CURRENT_TIMESTAMP WHERE status IN ('queued', 'running')`).run();
-db.prepare(`UPDATE documents SET ai_status = 'error', ai_error = 'The server restarted before the AI finished. Please try again.'
+// Papers it had already read before (an editor asked for a second read) go back to done.
+db.prepare(`UPDATE documents SET ai_error = 'The server restarted before the AI finished. Please try again.',
+  ai_status = CASE WHEN ai_updated_at IS NULL THEN 'error' ELSE 'done' END
   WHERE ai_status IN ('queued', 'running')`).run();
 
 export function getSetting(key, fallback = '') {

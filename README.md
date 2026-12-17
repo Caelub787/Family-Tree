@@ -11,6 +11,7 @@ A website to keep all of Nana's old photos, letters, newspaper clippings and rec
 * **Works great on phones.** Bottom tabs, big buttons, and a camera button so you can snap photos of letters and clippings right from your phone. On a computer you get a wider layout with a side panel.
 * **Uploads.** Take photos with your phone, or drag in scans and photos (JPG, PNG, TIFF, iPhone HEIC photos, PDF, text files, even audio and video). You can drop in up to 200 at once and tag who is in them.
 * **The AI reads everything.** Claude looks at each upload, types out the handwriting, guesses the date and place, and picks out family members it sees mentioned. People it is sure about get linked for you. Anyone else shows up as a suggestion you can link with one click.
+* **It never reads the same thing twice.** Everything the AI reads gets saved to its memory. It only reads new uploads. If the same file gets uploaded again, no copy is added and nothing gets read again. Even if a paper is deleted and uploaded later, it's filled in from memory for free. An editor can still press "Read again" on a paper if the first reading looks wrong.
 * **Find records online.** On the page of anyone who has passed away there's a button to search the web for them. It searches the web (graves, obituaries, old newspapers, census, immigration and military records) and saves possible matches on that person's page. You decide which ones to keep.
 * **Ask the AI.** A chat page where you can ask things like "What do we know about Great Grandpa's parents?" It reads the whole archive and can search the web too.
 * **Privacy.** Anyone marked as still living only shows up as a name to visitors. Any document can be marked private so only signed in family see it. The AI will not go looking for living people online.
@@ -59,7 +60,7 @@ Want your own web address like `ourfamily.com`? Buy the name anywhere and add it
 
 * **Render:** the Starter plan is about $7 a month, plus about $2.50 a month for the 10 GB disk. The free plan won't work because it can't keep files, so everything would disappear on every restart. If the disk fills up you can make it bigger in Render.
 * **Claude:** you only pay for what you use. Rough guide:
-  * Reading one document: a few cents (more for long PDFs).
+  * Reading one document: a few cents (more for long PDFs). You only pay this once per file, since the AI remembers what it read.
   * Searching online for one person: usually somewhere from 50 cents to a couple dollars, since it runs a lot of searches.
   * A question in the chat: a few cents, more if it searches the web.
 
@@ -70,7 +71,19 @@ In **Settings > AI helper** you can:
 * **Set a monthly limit.** Once the AI has used that much in a month, it stops until the 1st. Uploads still work, they just don't get read until next month (or until you raise the limit).
 * **Pick cheaper models.** Reading papers and searching the web each have their own choice. Opus 5.5 is the best and the default. Sonnet 5.5 costs about half and is still very good. Haiku 5.5 is far cheaper and fine for clear typed papers, but weaker on hard handwriting.
 * **Choose who can use it.** By default only editors can run the AI. Turn on "Let family members use the AI" if you want everyone to be able to.
-* **See what it's spent** this month and last month.
+* **See what it's spent** this month and last month, how many papers are in the AI's memory, and how many repeat reads it skipped.
+
+#### The AI's reading memory
+
+Every file gets a fingerprint when it's uploaded (a code worked out from the file itself). When the AI reads a file, what it found is saved under that fingerprint. After that:
+
+* Uploading the exact same file again doesn't add a copy. The people you picked just get linked to the one already there.
+* If a paper was deleted and the same file gets uploaded again later, its old reading is filled back in for free.
+* "Have the AI read them all" only reads papers it has never read.
+* The chat and the online search use the saved readings. They never send the file to the AI again.
+* Only an editor can make the AI read something again, with the "Read again" button on that paper. It asks first, since it costs money.
+
+A new scan or photo of the same paper is a different file, so the AI will read that one. The memory lives in the database, so it's included in backups.
 
 The numbers in Settings are estimates. Your real bill is in the Claude Console, where you can also set a hard limit.
 

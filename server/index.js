@@ -10,6 +10,7 @@ import peopleRoutes from './routes/people.js';
 import documentRoutes, { filesRouter } from './routes/documents.js';
 import aiRoutes from './routes/ai.js';
 import adminRoutes from './routes/admin.js';
+import { fillMemoryGaps } from './services/memory.js';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -82,3 +83,6 @@ app.listen(PORT, () => {
   if (!EDIT_PASSWORD) console.warn('EDIT_PASSWORD is not set, so nobody can sign in to make changes yet.');
   if (!AI_ENABLED) console.warn('ANTHROPIC_API_KEY is not set, so the AI features are turned off.');
 });
+
+// Fingerprint older files and save earlier readings into the AI's memory, in the background.
+setTimeout(() => fillMemoryGaps().catch((err) => console.error('Reading memory check failed:', err)), 2000);

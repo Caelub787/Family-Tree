@@ -12,8 +12,9 @@ import {
 import {
   guessMime, newStoredName, processUpload, removeStoredFiles, uploadPath, thumbPath, viewPath, needsViewCopy,
 } from '../services/files.js';
-import { queueDocumentReading } from '../services/ai.js';
-import { overBudget, BUDGET_MESSAGE } from '../services/usage.js';
+import { queueDocumentReading, recallInto } from '../services/ai.js';
+import { hashFile, recall } from '../services/memory.js';
+import { BUDGET_MESSAGE } from '../services/usage.js';
 
 const router = Router();
 
@@ -81,7 +82,17 @@ router.post('/documents', requireFamily, upload.array('files', 200), async (req,
     .filter((n) => Number.isInteger(n) && n > 0 && db.prepare('SELECT 1 FROM people WHERE id = ?').get(n));
   const shared = cleanDocInput(req.body);
   const created = [];
+  const duplicates = [];
   for (const f of files) {
+    // The exact same file is already in the archive: link the people to it instead of adding a copy.
+    const hash = await hashFile(f.filename).catch(() => '');
+    const existing = hash && db.prepare('SELECT id, title FROM documents WHERE file_hash = ? ORDER BY id LIMIT 1').get(hash);
+    if (existing) {
+      removeStoredFiles(f.filename);
+      for (const pid of peopleIds) linkPerson(existing.id, pid);
+      duplicates.push({ id: existing.id, title: existing.title, file: String(f.originalname || '').slice(0, 300) });
+      continue;
+    }
     const mime = guessMime(f.originalname, f.mimetype);
     const info = await processUpload(f.filename, mime);
     const row = {
@@ -100,6 +111,7 @@ router.post('/documents', requireFamily, upload.array('files', 200), async (req,
       height: info.height,
       has_thumb: info.hasThumb ? 1 : 0,
       uploaded_by: req.user?.id || null,
+      file_hash: hash,
     };
     const cols = Object.keys(row);
     const id = Number(db.prepare(`INSERT INTO documents (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
@@ -108,13 +120,22 @@ router.post('/documents', requireFamily, upload.array('files', 200), async (req,
     created.push(id);
   }
   let queued = 0;
+  let remembered = 0;
   let skipped = null;
-  if (canUseAI(req) && ['1', 'true', 'on'].includes(String(req.body.ai_read))) {
-    const autoLink = ['1', 'true', 'on'].includes(String(req.body.ai_autolink ?? '1'));
-    for (const id of created) if (queueDocumentReading(id, { autoLink, userId: req.user?.id })) queued++;
-    if (!queued && overBudget()) skipped = BUDGET_MESSAGE;
+  const autoLink = ['1', 'true', 'on'].includes(String(req.body.ai_autolink ?? '1'));
+  const wantsAI = canUseAI(req) && ['1', 'true', 'on'].includes(String(req.body.ai_read));
+  for (const id of created) {
+    const doc = getDocument(id);
+    // A file the AI read before (maybe deleted and uploaded again) gets its saved reading for free.
+    if (recall(doc.file_hash)) {
+      if (recallInto(doc, { autoLink })) remembered++;
+    } else if (wantsAI) {
+      const r = queueDocumentReading(id, { autoLink, userId: req.user?.id });
+      if (r.status === 'queued') queued++;
+      if (r.status === 'over_budget') skipped = BUDGET_MESSAGE;
+    }
   }
-  res.status(201).json({ ids: created, ai_queued: queued, ai_skipped: skipped });
+  res.status(201).json({ ids: created, duplicates, ai_queued: queued, ai_remembered: remembered, ai_skipped: skipped });
 });
 
 function mustEditDoc(req, d) {

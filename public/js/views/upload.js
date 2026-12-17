@@ -43,7 +43,7 @@ export async function render(app, { query }) {
         </details>
         ${canUseAI() ? html`
           <label class="check"><input type="checkbox" name="ai_read" checked><span>Have the AI read them
-            <span class="hint">It types out the words, adds a title, date and summary, and suggests who is in them.</span></span></label>
+            <span class="hint">It types out the words, adds a title, date and summary, and suggests who is in them. Anything it has read before is filled in from its memory instead, for free.</span></span></label>
           <label class="check indent"><input type="checkbox" name="ai_autolink" checked><span>Let it link people it is sure about</span></label>`
           : aiReady() ? html`<p class="muted small">An editor can have the AI read these later.</p>` : ''}
         <div class="sticky-submit">
@@ -109,7 +109,9 @@ export async function render(app, { query }) {
     const total = files.reduce((s, f) => s + f.size, 0);
     let sent = 0;
     const ids = [];
+    const dups = [];
     let aiQueued = 0;
+    let aiRemembered = 0;
     let aiSkipped = null;
     const progress = $('#upload-progress');
     try {
@@ -127,26 +129,32 @@ export async function render(app, { query }) {
         });
         sent += batchSize;
         ids.push(...result.ids);
+        dups.push(...(result.duplicates || []));
         aiQueued += result.ai_queued || 0;
+        aiRemembered += result.ai_remembered || 0;
         aiSkipped = aiSkipped || result.ai_skipped;
       }
       invalidatePeople();
       files = [];
       drawFiles();
+      const firstId = ids[0] || dups[0]?.id;
       setHTML(progress, html`<div class="notice notice-success">
-        <strong>Uploaded ${plural(ids.length, 'file')}.</strong>
+        <strong>${ids.length ? `Uploaded ${plural(ids.length, 'file')}.` : 'Nothing new to add.'}</strong>
         ${aiQueued ? html` The AI is reading ${aiQueued === 1 ? 'it' : 'them'} now. Check back in a few minutes to see what it found.` : ''}
+        ${aiRemembered ? html`<div class="small" style="margin-top:6px">The AI had already read ${aiRemembered === 1 ? 'one of these' : `${aiRemembered} of these`} before, so it filled ${aiRemembered === 1 ? 'it' : 'them'} in from memory for free.</div>` : ''}
+        ${dups.length ? html`<div class="small" style="margin-top:6px">${dups.length === 1 ? 'One file was' : `${dups.length} files were`} already in the archive, so no copy was added:
+          ${dups.map((x, i) => html`${i ? ', ' : ''}<a href="#/document/${x.id}">${x.title}</a>`)}${picker.getIds().length ? `. The people you picked were linked to ${dups.length === 1 ? 'it' : 'them'}.` : '.'}</div>` : ''}
         ${aiSkipped ? html`<div class="small" style="margin-top:6px">${aiSkipped}</div>` : ''}
         <div class="form-actions left">
-          <a class="btn btn-small" href="#/document/${ids[0]}">Open ${ids.length === 1 ? 'it' : 'the first one'}</a>
+          ${firstId ? html`<a class="btn btn-small" href="#/document/${firstId}">Open ${ids.length + dups.length === 1 ? 'it' : 'the first one'}</a>` : ''}
           <a class="btn btn-small btn-ghost" href="#/documents?sort=newest">See the archive</a>
         </div></div>`);
       progress.scrollIntoView({ behavior: 'smooth', block: 'center' });
       toast('Upload finished.', 'success');
     } catch (err) {
       showError(err);
-      setHTML(progress, html`<div class="notice notice-error">${err.message}${ids.length ? ` (${plural(ids.length, 'file')} did upload.)` : ''}</div>`);
-      if (ids.length) files = files.slice(ids.length);
+      setHTML(progress, html`<div class="notice notice-error">${err.message}${ids.length + dups.length ? ` (${plural(ids.length + dups.length, 'file')} did upload.)` : ''}</div>`);
+      if (ids.length + dups.length) files = files.slice(ids.length + dups.length);
       drawFiles();
     }
   };

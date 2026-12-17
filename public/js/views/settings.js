@@ -2,7 +2,7 @@ import { api, uploadWithProgress } from '../api.js';
 import { state, loadSettings, me } from '../app.js';
 import {
   html, setHTML, $, $$, formData, showError, toast, plural, invalidatePeople, avatar, icon, openModal, confirmDialog,
-  personPicker, busy, money,
+  personPicker, busy, money, readAllMessage,
 } from '../ui.js';
 
 const KIND_LABEL = { read_document: 'Reading papers', reading: 'Reading papers', research: 'Searching for records', chat: 'Family questions', chat_visitor: 'Visitor questions' };
@@ -26,6 +26,7 @@ export async function render(app) {
   ]);
   const active = Object.values(ai.active || {}).reduce((n, x) => n + x.queued + x.running, 0);
   const usage = ai.usage || { spent_this_month: 0, budget: 0, by_kind: [], last_month: 0 };
+  const memory = ai.memory || { papers: 0, reused: 0, saved: 0 };
   const budget = Number(usage.budget || 0);
   const pct = budget ? Math.min(100, Math.round((usage.spent_this_month / budget) * 100)) : 0;
   const joinLink = accounts.join_code ? `${location.origin}/#/join?code=${encodeURIComponent(accounts.join_code)}` : '';
@@ -86,9 +87,17 @@ export async function render(app) {
             <button class="btn btn-primary">Save AI settings</button>
           </form>
           <hr style="border:0;border-top:1px solid var(--line);margin:18px 0">
+          <h3>What the AI remembers</h3>
+          <p class="small muted">The AI saves everything it reads, so it never reads the same file twice. It only reads new uploads,
+            even if the same file gets uploaded again. To have it read something again, open the paper and press Read again (editors only).</p>
+          <div class="stat-row">
+            <div class="stat"><span class="muted small">Papers read and saved</span><b>${memory.papers || 0}</b></div>
+            <div class="stat"><span class="muted small">Repeat reads it skipped</span><b>${memory.reused || 0}</b>
+              ${memory.saved >= 0.01 ? html`<span class="muted small">saved about ${money(memory.saved)}</span>` : ''}</div>
+          </div>
           ${active ? html`<p><span class="spinner"></span> Working on ${plural(active, 'task')} right now.</p>` : ''}
           ${ai.unread_documents ? html`<p>${plural(ai.unread_documents, 'item has', 'items have')} not been read yet.</p>
-            <button class="btn btn-small" id="read-all">${icon('sparkle')} Have the AI read them all</button>` : html`<p class="muted small">Every paper has been read.</p>`}`
+            <button class="btn btn-small" id="read-all">${icon('sparkle')} Have the AI read them all</button>` : html`<p class="muted small">Every paper has been read. New uploads get read when they come in.</p>`}`
           : html`<p>The AI is turned off. To turn it on, make an API key at <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a>,
               then in Render open this site, go to Environment, and add <code>ANTHROPIC_API_KEY</code> with your key. The site restarts by itself.</p>`}
       </section>
@@ -186,8 +195,8 @@ export async function render(app) {
   if (readAll) {
     readAll.onclick = async () => {
       try {
-        const { queued } = await api.post('/api/ai/read-all');
-        toast(`The AI is reading ${plural(queued, 'item')} in the background.`, 'success');
+        const r = await api.post('/api/ai/read-all');
+        toast(readAllMessage(r), 'success', 7000);
         readAll.disabled = true;
       } catch (err) {
         showError(err);

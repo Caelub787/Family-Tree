@@ -6,7 +6,8 @@ import { httpError } from '../services/people.js';
 import { getJob, activeCounts } from '../services/jobs.js';
 import { queueDocumentReading, queueResearch, queueChat, VISITORS_CAN_CHAT } from '../services/ai.js';
 import { canUseAI } from '../services/permissions.js';
-import { modelFor, checkBudget, usageSummary } from '../services/usage.js';
+import { modelFor, usageSummary, BUDGET_MESSAGE } from '../services/usage.js';
+import { memoryStats } from '../services/memory.js';
 
 const router = Router();
 
@@ -22,35 +23,52 @@ function needAI(req) {
 }
 
 router.get('/ai/status', requireView, (req, res) => {
-  const unread = db.prepare("SELECT COUNT(*) AS n FROM documents WHERE ai_status IN ('none', 'error')").get().n;
+  const memory = req.isEditor ? memoryStats() : null;
   res.json({
     enabled: AI_ENABLED,
     can_use: canUseAI(req),
     visitors_can_chat: VISITORS_CAN_CHAT,
     models: req.isEditor ? { reading: modelFor('reading'), research: modelFor('research') } : undefined,
     active: req.isEditor ? activeCounts() : undefined,
-    unread_documents: req.isEditor ? unread : undefined,
+    unread_documents: memory ? memory.not_read : undefined,
+    memory: memory || undefined,
     usage: req.isEditor ? usageSummary() : undefined,
   });
 });
 
+// Have the AI read one document. It will not read the same file twice:
+// if it read it before, the saved reading is used. Only an editor can make it
+// read something again on purpose, by sending force: true.
 router.post('/documents/:id/ai', requireFamily, (req, res) => {
   needAI(req);
-  checkBudget();
   const id = idParam(req.params.id);
-  if (!db.prepare('SELECT 1 FROM documents WHERE id = ?').get(id)) throw httpError(404, 'That document was not found.');
-  const jobId = queueDocumentReading(id, { autoLink: req.body?.auto_link !== false, userId: req.user?.id });
-  res.json({ job_id: jobId });
+  const doc = db.prepare('SELECT id, is_private, ai_updated_at FROM documents WHERE id = ?').get(id);
+  if (!doc || (doc.is_private && !req.isFamily)) throw httpError(404, 'That document was not found.');
+  const force = req.body?.force === true;
+  if (force && !req.isEditor) throw httpError(403, 'Only a family editor can have the AI read something again.');
+  const r = queueDocumentReading(id, { autoLink: req.body?.auto_link !== false, userId: req.user?.id, force });
+  if (r.status === 'busy') throw httpError(409, 'The AI is already reading this one.');
+  if (r.status === 'already_read') throw httpError(409, 'The AI already read this one and saved what it found, so it will not read it again. An editor can ask for a second read.');
+  if (r.status === 'over_budget') throw httpError(429, BUDGET_MESSAGE);
+  res.json({ status: r.status, job_id: r.job_id || null });
 });
 
-// Have the AI read every document it has not read yet (or that failed last time).
+// Have the AI read every document it has never read (or that failed last time).
+// Anything already in its memory is skipped, so this never pays twice for the same file.
 router.post('/ai/read-all', requireEditor, (req, res) => {
   needAI(req);
-  checkBudget();
   const ids = db.prepare("SELECT id FROM documents WHERE ai_status IN ('none', 'error') ORDER BY id").all().map((r) => r.id);
   let queued = 0;
-  for (const id of ids) if (queueDocumentReading(id, { autoLink: req.body?.auto_link !== false, userId: req.user?.id })) queued++;
-  res.json({ queued });
+  let remembered = 0;
+  let overBudget = false;
+  for (const id of ids) {
+    const r = queueDocumentReading(id, { autoLink: req.body?.auto_link !== false, userId: req.user?.id });
+    if (r.status === 'queued') queued++;
+    if (r.status === 'remembered') remembered++;
+    if (r.status === 'over_budget') overBudget = true;
+  }
+  if (!queued && !remembered && overBudget) throw httpError(429, BUDGET_MESSAGE);
+  res.json({ queued, remembered });
 });
 
 router.post('/people/:id/research', requireFamily, (req, res) => {
