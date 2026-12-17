@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { db, parseJSON, extractYear } from '../db.js';
-import { isImage, needsViewCopy } from './files.js';
+import { isImage, needsViewCopy, aiCanRead } from './files.js';
 import { displayName } from './people.js';
 
 export const DOC_TYPES = {
@@ -60,6 +60,7 @@ export function shapeDoc(d, { isEditor = false, withPeople = false, full = false
     is_pdf: d.mime_type === 'application/pdf',
     is_private: !!d.is_private,
     ai_status: d.ai_status,
+    ai_can_read: aiCanRead(d.mime_type),
     ai_summary: d.ai_summary,
     needs_names: !!d.needs_names,
     has_text: !!(d.transcription || d.ai_summary),
@@ -98,8 +99,13 @@ export function listDocuments({ q, type, personId, isEditor, limit = 60, offset 
     // Search the words in the paper itself, and the notes family added to it.
     from = 'documents d LEFT JOIN (SELECT rowid AS rid, rank FROM documents_fts WHERE documents_fts MATCH ?) f ON f.rid = d.id';
     fromParams.push(match);
-    where.push("(f.rid IS NOT NULL OR d.id IN (SELECT document_id FROM document_notes WHERE text LIKE ? ESCAPE '\\'))");
-    params.push(`%${String(q).trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    if (isEditor) {
+      // Notes are only searched for signed in family, since only they can see notes.
+      where.push("(f.rid IS NOT NULL OR d.id IN (SELECT document_id FROM document_notes WHERE text LIKE ? ESCAPE '\\'))");
+      params.push(`%${String(q).trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    } else {
+      where.push('f.rid IS NOT NULL');
+    }
   }
   if (unsorted) where.push('(d.needs_names = 1 OR NOT EXISTS (SELECT 1 FROM document_people dp WHERE dp.document_id = d.id))');
   if (!isEditor) where.push('d.is_private = 0');
@@ -129,7 +135,9 @@ export function listDocuments({ q, type, personId, isEditor, limit = 60, offset 
   return { total, items: rows.map((d) => shapeDoc(d, { isEditor, withPeople: true })) };
 }
 
+// Notes are family talk ("I think that's cousin Sarah"), so only signed in family see them.
 export function docNotes(docId, req) {
+  if (!req?.isFamily) return [];
   return db.prepare('SELECT id, user_id, author, text, created_at FROM document_notes WHERE document_id = ? ORDER BY id').all(docId)
     .map((n) => ({
       id: n.id, author: n.author || 'Family', text: n.text, created_at: n.created_at,

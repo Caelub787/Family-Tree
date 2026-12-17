@@ -87,6 +87,8 @@ export function profilePhotoModal(person, { docs = [], startUrl = null, onSaved 
 
       $('input[type=file]', el).onchange = (e) => {
         const f = e.target.files[0];
+        // Clear the box so picking the same picture again still works.
+        e.target.value = '';
         if (!f) return;
         file = f;
         if (objectUrl) URL.revokeObjectURL(objectUrl);

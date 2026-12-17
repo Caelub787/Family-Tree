@@ -95,9 +95,12 @@ export function notesHtml(notes, { canAdd }) {
 }
 
 // Draws the notes into box and keeps it working after each change.
-export function mountNotes(box, docId, notes, { canAdd }) {
+export function mountNotes(box, docId, notes, { canAdd, onChange } = {}) {
+  let first = true;
   const draw = (list) => {
     setHTML(box, notesHtml(list, { canAdd }));
+    if (!first) onChange?.(list);
+    first = false;
     const form = $('.note-form', box);
     if (form) {
       form.onsubmit = async (e) => {

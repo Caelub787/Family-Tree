@@ -171,6 +171,36 @@ export function showError(err) {
 /* ---------- Modals and sheets ---------- */
 
 // On phones these slide up from the bottom. On bigger screens they sit in the middle.
+// Open popups, newest last. Each one also gets a browser history entry, so the
+// phone's back button or swipe closes the popup instead of leaving the page.
+const modalStack = [];
+let modalSeq = 0;
+let stepping = false;
+
+// If we're sitting on a history entry for a popup that is already closed, go back
+// over it, so the back button never seems to do nothing.
+function stepOverStale() {
+  if (stepping) return;
+  const at = history.state?.modalId;
+  if (at && !modalStack.some((m) => m.id === at)) {
+    stepping = true;
+    history.back();
+  }
+}
+
+window.addEventListener('popstate', (e) => {
+  if (stepping) {
+    stepping = false;
+    stepOverStale();
+    return;
+  }
+  const at = e.state?.modalId || 0;
+  // Back was pressed: close every popup newer than the entry we landed on.
+  for (const m of [...modalStack].reverse()) if (m.id > at) m.close({ fromHistory: true });
+  stepOverStale();
+});
+setTimeout(stepOverStale, 0);
+
 export function openModal({ title, body, wide = false, onMount, onClose }) {
   const root = document.getElementById('modal-root');
   const wrap = document.createElement('div');
@@ -185,31 +215,65 @@ export function openModal({ title, body, wide = false, onMount, onClose }) {
     </div>`);
   root.appendChild(wrap);
   document.body.style.overflow = 'hidden';
+  // Ids keep growing even across page reloads, so old history entries are always older.
+  modalSeq = Math.max(modalSeq + 1, Date.now());
+  const id = modalSeq;
+  history.pushState({ modalId: id }, '');
   let closed = false;
-  const close = () => {
+  let dirty = false;
+  const entry = { id, wrap };
+  modalStack.push(entry);
+  const close = ({ fromHistory = false } = {}) => {
     if (closed) return;
     closed = true;
     wrap.remove();
+    const i = modalStack.indexOf(entry);
+    if (i >= 0) modalStack.splice(i, 1);
     if (!root.children.length) document.body.style.overflow = '';
     document.removeEventListener('keydown', onKey);
+    // Take our history entry back off, unless the page has already moved on.
+    if (!fromHistory) setTimeout(stepOverStale, 0);
     onClose?.();
   };
-  const onKey = (e) => e.key === 'Escape' && close();
+  entry.close = close;
+  // A tap outside or Escape closes it, but asks first if something was typed in.
+  const softClose = async () => {
+    if (!dirty) return close();
+    const ok = await confirmDialog('What you typed here has not been saved yet.', {
+      title: 'Close without saving?', okText: 'Close it', danger: true,
+    });
+    if (ok) close();
+  };
+  const onKey = (e) => {
+    if (e.key !== 'Escape' || modalStack[modalStack.length - 1] !== entry) return;
+    if (e.defaultPrevented) return;
+    softClose();
+  };
   document.addEventListener('keydown', onKey);
   wrap.addEventListener('mousedown', (e) => {
-    if (e.target === wrap) close();
+    if (e.target === wrap) softClose();
   });
-  $('[data-close]', wrap).addEventListener('click', close);
+  $('[data-close]', wrap).addEventListener('click', () => close());
   const modal = $('.modal', wrap);
+  modal.addEventListener('input', (e) => {
+    if (e.target.matches('input:not([type=file]):not(.picker-input), textarea')) dirty = true;
+  });
   onMount?.(modal, close);
   // Only jump into the first box on computers. On phones it would pop the keyboard up over the form.
+  // Never into a name search box, since that opens its list over the rest of the popup.
   if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    setTimeout(() => $('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, select', modal)?.focus(), 30);
+    setTimeout(() => {
+      const first = [...modal.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), textarea, select')]
+        .find((el) => !el.closest('.picker') && el.offsetParent !== null);
+      first?.focus();
+    }, 30);
   }
   return { el: modal, close };
 }
 
 export function closeAllModals() {
+  // Called when the page changes. The history entries are skipped over later by the popstate handler.
+  for (const m of [...modalStack]) m.close({ fromHistory: true });
   document.getElementById('modal-root').innerHTML = '';
   document.body.style.overflow = '';
 }
@@ -465,11 +529,11 @@ export function avatar(p, size = 'md') {
 export function personRow(p, { sub, end, href = `#/person/${p.id}`, tag = 'a', attrs = '' } = {}) {
   const second = sub ?? [p.life_span, p.birth_place].filter(Boolean).join(' · ');
   const rel = p.relationship && p.relationship !== 'you' ? html`<span class="pill">${p.relationship}</span>` : '';
-  const me = p.is_me || p.relationship === 'you' ? html`<span class="pill pill-green">You</span>` : '';
+  const me = p.is_me || p.relationship === 'you' ? html`<span class="pill pill-you">You</span>` : '';
   const open = tag === 'a' ? raw(`<a class="row ${p.is_me ? 'is-me' : ''}" href="${esc(href)}" ${attrs}>`) : raw(`<button type="button" class="row" ${attrs}>`);
   return html`${open}
     ${avatar(p, 'sm')}
-    <span class="row-text"><span class="row-title">${p.full_name || p.display_name}</span>${second ? html`<span class="row-sub">${second}</span>` : ''}</span>
-    <span class="row-end">${end ?? html`${me}${rel}${icon('right')}`}</span>
+    <span class="row-text"><span class="row-title">${p.full_name || p.display_name}</span>${second ? html`<span class="row-sub">${second}</span>` : ''}${rel && !end ? html`<span class="row-rel">${rel}</span>` : ''}</span>
+    <span class="row-end">${end ?? html`${me}${icon('right')}`}</span>
   ${raw(tag === 'a' ? '</a>' : '</button>')}`;
 }

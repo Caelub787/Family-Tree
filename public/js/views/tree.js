@@ -232,11 +232,46 @@ async function refreshTree(focusId) {
   centerOnMain();
 }
 
+// On phones, drag the top strip of the panel down to close it.
+function dragToClose(panel, grip, onClose) {
+  let startY = null;
+  let dy = 0;
+  grip.onpointerdown = (e) => {
+    if (!isPhone() || e.target.closest('button')) return;
+    startY = e.clientY;
+    dy = 0;
+    grip.setPointerCapture(e.pointerId);
+    panel.classList.remove('snap');
+    panel.classList.add('dragging');
+  };
+  grip.onpointermove = (e) => {
+    if (startY == null) return;
+    dy = Math.max(0, e.clientY - startY);
+    panel.style.transform = `translateY(${dy}px)`;
+  };
+  const end = () => {
+    if (startY == null) return;
+    startY = null;
+    panel.classList.remove('dragging');
+    if (dy > 70) {
+      panel.style.transform = '';
+      onClose();
+      return;
+    }
+    // Not far enough: slide back up.
+    panel.classList.add('snap');
+    panel.style.transform = '';
+    setTimeout(() => panel.classList.remove('snap'), 200);
+  };
+  grip.onpointerup = end;
+  grip.onpointercancel = end;
+}
+
 async function showPanel(id) {
   const panel = $('#person-panel');
   if (!panel) return;
   panel.hidden = false;
-  setHTML(panel, html`<div class="sheet-handle"></div><div class="loading"><span class="spinner"></span></div>`);
+  setHTML(panel, html`<div class="panel-top"><div class="sheet-handle"></div></div><div class="loading"><span class="spinner"></span></div>`);
   let detail;
   try {
     detail = await api.get(`/api/people/${id}`);
@@ -263,8 +298,8 @@ async function showPanel(id) {
     ${fact('Buried', p.burial_place)}
     ${fact('Work', p.occupation)}`;
   setHTML(panel, html`
-    <div class="sheet-handle"></div>
-    <button class="icon-btn panel-close" aria-label="Close">${icon('x')}</button>
+    <div class="panel-top"><div class="sheet-handle"></div>
+      <button class="icon-btn panel-close" aria-label="Close">${icon('x')}</button></div>
     <div class="panel-head">
       ${detail.can_edit
         ? html`<button type="button" class="hero-photo small" data-act="photo" aria-label="${p.photo_url ? 'Change' : 'Add'} their photo">${avatar(p, 'lg')}<span class="cam-badge">${icon('camera')}</span></button>`
@@ -272,7 +307,7 @@ async function showPanel(id) {
       <div>
         <h2>${p.full_name}</h2>
         <div class="muted">${p.life_span}</div>
-        ${detail.is_me ? html`<span class="pill pill-green">This is you</span>` : detail.relationship ? html`<span class="pill">Your ${detail.relationship}</span>` : ''}
+        ${detail.is_me ? html`<span class="pill pill-you">This is you</span>` : detail.relationship ? html`<span class="pill">Your ${detail.relationship}</span>` : ''}
       </div>
     </div>
     ${p.details_hidden
@@ -300,10 +335,12 @@ async function showPanel(id) {
   `);
   panel.scrollTop = 0;
   centerOnMain(400);
-  $('.panel-close', panel).onclick = () => {
+  const closePanel = () => {
     panel.hidden = true;
     centerOnMain(400);
   };
+  $('.panel-close', panel).onclick = closePanel;
+  dragToClose(panel, $('.panel-top', panel), closePanel);
   $$('[data-person]', panel).forEach((b) => {
     b.onclick = () => selectPerson(b.dataset.person, { recenter: true });
   });

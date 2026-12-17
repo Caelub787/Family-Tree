@@ -66,7 +66,7 @@ export async function render(app, { params }) {
           ${d.needs_names ? html`<div class="notice notice-who">
             <span class="who-mark">?</span>
             <div><strong>Not everyone in this has a name yet.</strong>
-              <div class="small">If you know who someone is, add them below or leave a note.</div>
+              <div class="small">${family ? 'If you know who someone is, add them below or leave a note.' : html`Know who is in it? <a href="#/login">Sign in</a> to add names or leave a note.`}</div>
               ${family ? html`<button class="btn btn-small" id="names-done" style="margin-top:8px">${icon('check')} Everyone is named now</button>` : ''}</div>
           </div>` : ''}
 
@@ -86,10 +86,10 @@ export async function render(app, { params }) {
             </div>` : ''}
           </div>
 
-          <div class="section">
-            <h3>${icon('note')} Family notes ${notes.length ? html`<span class="count">${notes.length}</span>` : ''}</h3>
+          ${family ? html`<div class="section">
+            <h3>${icon('note')} Family notes <span class="count" id="notes-count" ${notes.length ? '' : 'hidden'}>${notes.length}</span></h3>
             <div id="doc-notes"></div>
-          </div>
+          </div>` : ''}
 
           ${d.description ? html`<div class="section"><h3>Notes</h3><div class="prose">${renderRichText(d.description)}</div></div>` : ''}
 
@@ -98,13 +98,13 @@ export async function render(app, { params }) {
               <h3>${icon('sparkle')} What the AI found</h3>
               ${d.ai_status === 'done'
                 ? (isEditor() && aiReady() ? html`<button class="btn btn-small" id="ai-read" data-again="1" ${aiBusy ? 'disabled' : ''}>Read again</button>` : '')
-                : (canUseAI() ? html`<button class="btn btn-small" id="ai-read" ${aiBusy ? 'disabled' : ''}>Read it</button>` : '')}
+                : (canUseAI() && d.ai_can_read !== false ? html`<button class="btn btn-small" id="ai-read" ${aiBusy ? 'disabled' : ''}>Read it</button>` : '')}
             </div>
             <div id="ai-status">
               ${aiBusy ? html`<p><span class="spinner"></span> The AI is reading this now...</p>` : ''}
               ${d.ai_status === 'done' ? html`<p class="muted small memory-note">${icon('check')} Read${shortDate(d.ai_updated_at) ? ` on ${shortDate(d.ai_updated_at)}` : ''} and saved to the AI's memory. It won't read this file again unless an editor asks it to.</p>` : ''}
               ${d.ai_error && !aiBusy ? html`<div class="notice notice-error small">${d.ai_status === 'done' ? 'Reading it again did not work, so the first reading was kept. ' : ''}${d.ai_error}</div>` : ''}
-              ${d.ai_status === 'none' ? html`<p class="muted small">${aiReady() ? 'Not read yet.' : 'The AI is not set up on this site.'}</p>` : ''}
+              ${d.ai_status === 'none' ? html`<p class="muted small">${!aiReady() ? 'The AI is not set up on this site.' : d.ai_can_read === false ? 'The AI can read photos, scans, PDF files and text files, but not this kind of file. Add notes so the family knows what it is.' : 'Not read yet.'}</p>` : ''}
             </div>
             ${d.ai_summary ? html`<div class="prose">${renderRichText(d.ai_summary)}</div>` : ''}
             ${d.ai_facts?.length ? html`<h4>Facts</h4><ul class="facts-list">${d.ai_facts.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
@@ -139,7 +139,17 @@ export async function render(app, { params }) {
   if (img) img.onclick = () => img.classList.toggle('zoomed');
 
   if (aiBusy) watchDocument(d.id, refresh);
-  mountNotes($('#doc-notes'), d.id, notes, { canAdd: family });
+  if (family) {
+    mountNotes($('#doc-notes'), d.id, notes, {
+      canAdd: true,
+      onChange: (list) => {
+        const count = $('#notes-count');
+        if (!count) return;
+        count.textContent = String(list.length);
+        count.hidden = !list.length;
+      },
+    });
+  }
 
   if (family) {
     const setNeedsNames = async (value) => {

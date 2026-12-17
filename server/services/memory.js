@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { db, parseJSON } from '../db.js';
-import { uploadPath } from './files.js';
+import { uploadPath, AI_READABLE_SQL } from './files.js';
 
 // The AI's reading memory.
 //
@@ -57,7 +57,7 @@ export function memoryStats() {
   const row = db.prepare(`SELECT COUNT(*) AS papers, COALESCE(SUM(times_reused), 0) AS reused,
       COALESCE(SUM(times_reused * cost), 0) AS saved FROM ai_memory`).get();
   const waiting = db.prepare(`SELECT COUNT(*) AS n FROM documents d
-    WHERE d.ai_status IN ('none', 'error') AND NOT EXISTS (SELECT 1 FROM ai_memory m WHERE m.file_hash = d.file_hash AND d.file_hash != '')`).get().n;
+    WHERE d.ai_status IN ('none', 'error') AND ${AI_READABLE_SQL} AND NOT EXISTS (SELECT 1 FROM ai_memory m WHERE m.file_hash = d.file_hash AND d.file_hash != '')`).get().n;
   return { papers: row.papers, reused: row.reused, saved: row.saved, not_read: waiting };
 }
 

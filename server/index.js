@@ -61,7 +61,8 @@ app.use('/vendor/d3', express.static(path.join(nm, 'd3', 'dist'), { maxAge: '7d'
 app.use('/vendor/family-chart', express.static(path.join(nm, 'family-chart', 'dist'), { maxAge: '7d' }));
 app.use('/vendor/fonts', express.static(path.join(nm, '@fontsource-variable', 'fraunces', 'files'), { maxAge: '30d' }));
 
-app.use(express.static(path.join(ROOT_DIR, 'public'), { maxAge: IS_PROD ? '1h' : 0 }));
+// No long caching for our own files, so phones always get the newest version right after a deploy.
+app.use(express.static(path.join(ROOT_DIR, 'public'), { maxAge: 0 }));
 app.get('/{*splat}', (_req, res) => res.sendFile(path.join(ROOT_DIR, 'public', 'index.html')));
 
 // Friendly error messages for the web page.

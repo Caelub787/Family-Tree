@@ -60,7 +60,7 @@ export async function render(app) {
             ${avatar({ display_name: u.display_name }, 'sm')}
             <span class="row-text"><span class="row-title">${u.display_name}</span>
               <span class="row-sub">${u.username} · ${u.person_name ? `is ${u.person_name}` : 'not on the tree yet'} · ${seen(u.last_seen_at)}</span></span>
-            <span class="row-end">${u.role === 'editor' ? html`<span class="pill pill-green">Editor</span>` : ''}${icon('right')}</span>
+            <span class="row-end">${u.role === 'editor' ? html`<span class="pill pill-teal">Editor</span>` : ''}${icon('right')}</span>
           </button>`)}</div>` : html`<p class="muted small">Nobody has joined yet.</p>`}
       </section>
 
@@ -179,16 +179,20 @@ export async function render(app) {
   }
   $('#ged-form').onsubmit = async (e) => {
     e.preventDefault();
+    const btn = $('button', e.target);
+    if (btn?.disabled) return;
     const fd = new FormData(e.target);
+    busy(btn, true, 'Bringing them in...');
     try {
       const r = await uploadWithProgress('/api/import/gedcom', fd);
       invalidatePeople();
       sessionStorage.removeItem('tree-main');
       await loadSettings();
       toast(`Added ${plural(r.people, 'person', 'people')} from the file.`, 'success', 6000);
-      e.target.reset();
+      reload();
     } catch (err) {
       showError(err);
+      busy(btn, false);
     }
   };
   const readAll = $('#read-all');

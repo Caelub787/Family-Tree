@@ -6,7 +6,7 @@ import { AI_ENABLED } from '../config.js';
 import { modelFor, recordUsage, checkBudget, overBudget, BUDGET_MESSAGE } from './usage.js';
 import { createJob, jobsToday } from './jobs.js';
 import { ensureHash, recall, remember, noteReuse } from './memory.js';
-import { imageForAI, isImage, uploadPath } from './files.js';
+import { imageForAI, isImage, uploadPath, aiCanRead } from './files.js';
 import {
   DOC_TYPES, getDocument, linkPerson, titleFromFileName, ftsQuery, docPeople,
 } from './documents.js';
@@ -172,10 +172,12 @@ ${familyIndex(true) || '(no one has been added yet)'}`;
 //   already_read the AI already read this document (pass force to read it again)
 //   busy         it is being read right now
 //   over_budget  this month's spending limit is used up
+//   unsupported  the AI cannot read this kind of file (audio, video, Word...)
 //   missing      no such document
 export function queueDocumentReading(docId, { autoLink = true, userId = null, force = false } = {}) {
   const doc = getDocument(docId);
   if (!doc) return { status: 'missing' };
+  if (!aiCanRead(doc.mime_type)) return { status: 'unsupported' };
   if (['queued', 'running'].includes(doc.ai_status)) return { status: 'busy' };
   if (!force) {
     if (doc.ai_status === 'done') return { status: 'already_read' };

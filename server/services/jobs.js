@@ -93,6 +93,7 @@ export function getJob(id) {
     id: row.id,
     kind: row.kind,
     target_id: row.target_id,
+    user_id: row.user_id,
     status: row.status,
     progress: parseJSON(row.progress, []),
     result: row.result ? parseJSON(row.result, null) : null,

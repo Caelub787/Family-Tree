@@ -79,10 +79,10 @@ export async function render(app, { params, query }) {
           : avatar(p, 'xl')}
         <div class="hero-main">
           <h1>${p.full_name}</h1>
-          <div class="hero-sub">${p.life_span}${p.nickname ? html` · "${p.nickname}"` : ''}</div>
+          <div class="hero-sub">${p.life_span}${p.nickname && (p.first_name || p.middle_name || p.last_name) ? html` · "${p.nickname}"` : ''}</div>
           <div class="hero-pills">
-            ${detail.is_me ? html`<span class="pill pill-green">This is you</span>` : detail.relationship ? html`<span class="pill">Your ${detail.relationship}</span>` : ''}
-            ${detail.account_name && !detail.is_me ? html`<span class="pill pill-green">${icon('check')} On the site</span>` : ''}
+            ${detail.is_me ? html`<span class="pill pill-you">This is you</span>` : detail.relationship ? html`<span class="pill">Your ${detail.relationship}</span>` : ''}
+            ${detail.account_name && !detail.is_me ? html`<span class="pill pill-teal">${icon('check')} On the site</span>` : ''}
           </div>
           ${detail.added_by ? html`<div class="muted small">Added by ${detail.added_by}</div>` : ''}
           <div class="action-row">

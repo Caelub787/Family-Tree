@@ -150,7 +150,8 @@ function allowed(found) {
 }
 
 export async function route() {
-  const hash = location.hash.replace(/^#/, '') || '/';
+  // A second # (like #/person/4#leads) only says where to scroll to on the page.
+  const hash = location.hash.replace(/^#/, '').split('#')[0] || '/';
   const [path, queryString] = hash.split('?');
   const query = new URLSearchParams(queryString || '');
   if (!state.settings) await loadSettings();
@@ -195,9 +196,12 @@ export async function route() {
     cleanup = await found.view.render(app, { params: match ? match.slice(1) : [], query, path });
   } catch (err) {
     console.error(err);
+    const needsSignIn = (err.status === 401 || err.status === 403) && !isFamily();
     setHTML(app, html`<div class="page narrow"><div class="notice notice-error">${err.message || 'Something went wrong.'}</div>
-      <p><a href="#/">Back to the family tree</a></p></div>`);
-    if (err.status === 401 || err.status === 403) showError(err);
+      <div class="action-row">
+        ${needsSignIn ? html`<a class="btn btn-primary" href="#/login">Sign in</a>` : ''}
+        <a class="btn" href="#/">Back to the family tree</a>
+      </div></div>`);
   }
 }
 

@@ -324,8 +324,9 @@ export function treeData(seesPrivate, meId = null) {
     links.get(r.child_id).push(r);
   }
   for (const [childId, list] of links) {
-    const group = ['adopted', 'birth', 'step', 'foster', 'guardian'].map((k) => list.filter((r) => r.kind === k)).find((g) => g.length);
-    for (const r of (group || []).slice(0, 2)) {
+    // Fill both slots in that order, so one adoptive parent plus one birth parent both show.
+    const ordered = ['adopted', 'birth', 'step', 'foster', 'guardian'].flatMap((k) => list.filter((r) => (r.kind || 'birth') === k));
+    for (const r of ordered.slice(0, 2)) {
       push(parents, childId, r.parent_id);
       push(children, r.parent_id, childId);
     }

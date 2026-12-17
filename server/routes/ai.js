@@ -8,6 +8,7 @@ import { queueDocumentReading, queueResearch, queueChat, VISITORS_CAN_CHAT } fro
 import { canUseAI } from '../services/permissions.js';
 import { modelFor, usageSummary, BUDGET_MESSAGE } from '../services/usage.js';
 import { memoryStats } from '../services/memory.js';
+import { AI_READABLE_SQL } from '../services/files.js';
 
 const router = Router();
 
@@ -47,6 +48,7 @@ router.post('/documents/:id/ai', requireFamily, (req, res) => {
   const force = req.body?.force === true;
   if (force && !req.isEditor) throw httpError(403, 'Only a family editor can have the AI read something again.');
   const r = queueDocumentReading(id, { autoLink: req.body?.auto_link !== false, userId: req.user?.id, force });
+  if (r.status === 'unsupported') throw httpError(400, 'The AI can read photos, scans, PDF files and text files, but not this kind of file.');
   if (r.status === 'busy') throw httpError(409, 'The AI is already reading this one.');
   if (r.status === 'already_read') throw httpError(409, 'The AI already read this one and saved what it found, so it will not read it again. An editor can ask for a second read.');
   if (r.status === 'over_budget') throw httpError(429, BUDGET_MESSAGE);
@@ -57,7 +59,7 @@ router.post('/documents/:id/ai', requireFamily, (req, res) => {
 // Anything already in its memory is skipped, so this never pays twice for the same file.
 router.post('/ai/read-all', requireEditor, (req, res) => {
   needAI(req);
-  const ids = db.prepare("SELECT id FROM documents WHERE ai_status IN ('none', 'error') ORDER BY id").all().map((r) => r.id);
+  const ids = db.prepare(`SELECT d.id FROM documents d WHERE d.ai_status IN ('none', 'error') AND ${AI_READABLE_SQL} ORDER BY d.id`).all().map((r) => r.id);
   let queued = 0;
   let remembered = 0;
   let overBudget = false;

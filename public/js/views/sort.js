@@ -23,9 +23,11 @@ export async function render(app, { query }) {
     const data = await api.get('/api/documents?unsorted=1&sort=oldest_added&limit=500');
     ids = data.items.map((d) => d.id);
   }
-  const st = { i: Number(sessionStorage.getItem(`sort-pos-${fromBatch ? 'batch' : 'queue'}`)) || 0, done: 0 };
-  if (st.i >= ids.length) st.i = 0;
-  const savePos = () => sessionStorage.setItem(`sort-pos-${fromBatch ? 'batch' : 'queue'}`, String(st.i));
+  // Remember which item you were on by its id, not its place in the list:
+  // the list of things still needing names shrinks as you go.
+  const posKey = `sort-at-${fromBatch ? 'batch' : 'queue'}`;
+  const st = { i: Math.max(0, ids.indexOf(Number(sessionStorage.getItem(posKey)))), done: 0 };
+  const savePos = () => { if (ids[st.i]) sessionStorage.setItem(posKey, String(ids[st.i])); };
 
   if (!ids.length) {
     setHTML(app, html`<div class="page narrow"><div class="empty-hero">
@@ -40,7 +42,7 @@ export async function render(app, { query }) {
   }
 
   async function finish() {
-    sessionStorage.removeItem(`sort-pos-${fromBatch ? 'batch' : 'queue'}`);
+    sessionStorage.removeItem(posKey);
     if (fromBatch) sessionStorage.removeItem('sort-batch');
     const left = (await api.get('/api/documents?unsorted=1&limit=1').catch(() => null))?.total || 0;
     setHTML(app, html`<div class="page narrow"><div class="empty-hero">

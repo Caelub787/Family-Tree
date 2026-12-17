@@ -22,6 +22,7 @@ export const PARTNER_KINDS = {
   unknown: 'Not sure',
 };
 
+const PARTNER_END_WORD = { divorced: 'divorced', separated: 'separated', death: 'ended by a death', annulled: 'annulled', ended: 'split up' };
 const END_CHOICES = {
   '': 'No',
   divorced: 'Divorced',
@@ -147,6 +148,10 @@ export function personFields(p = {}, { lockLiving = false } = {}) {
   const names = p.other_names || [];
   const homes = p.residences || [];
   const extra = p.middle_name || p.maiden_name || p.nickname || p.burial_place || p.occupation || p.bio || names.length || homes.length;
+  // Someone new counts as living until a death date or a very old birthday says
+  // otherwise, so nobody's private details show by mistake.
+  const isNew = !p.id;
+  const living = isNew ? !p.death_date : !!p.living;
   return html`
     <div class="grid-2">
       <label>First name<input name="first_name" value="${p.first_name || ''}" autocomplete="off"></label>
@@ -161,7 +166,7 @@ export function personFields(p = {}, { lockLiving = false } = {}) {
       ${dateBox('Birthday', 'birth_date', p.birth_date, { placeholder: 'Pick their birthday' })}
       <label>Birth place<input name="birth_place" value="${p.birth_place || ''}" placeholder="Town, state or country"></label>
     </div>
-    ${lockLiving ? '' : html`<label class="check"><input type="checkbox" name="living" ${p.living ? 'checked' : ''}><span>Still living
+    ${lockLiving ? '' : html`<label class="check"><input type="checkbox" name="living" ${living ? 'checked' : ''} data-auto="${isNew ? '1' : ''}"><span>Still living
       <span class="hint">Their dates, places and story are only shown to signed in family.</span></span></label>
     <div class="grid-2 death-fields">
       ${dateBox('Death date', 'death_date', p.death_date)}
@@ -196,7 +201,34 @@ export function wireLiving(form) {
   const death = $('.death-fields', form);
   if (!box || !death) return;
   const sync = () => death.classList.toggle('dim', box.checked);
-  box.addEventListener('change', sync);
+  let touched = false;
+  box.addEventListener('change', () => {
+    touched = true;
+    sync();
+  });
+  // Picking a death date unticks "Still living". For someone new, a birthday
+  // more than 110 years ago does too. Once you tick or untick it yourself, it
+  // is left alone.
+  const valueOf = (name) => $(`input[name="${name}"]`, form)?.value || '';
+  const yearOf = (text) => Number((String(text).match(/\b(1[0-9]{3}|20[0-9]{2})\b/) || [])[1]) || null;
+  const auto = () => {
+    if (touched) return;
+    const died = !!valueOf('death_date').trim();
+    const born = yearOf(valueOf('birth_date'));
+    const veryOld = born && born < new Date().getFullYear() - 110;
+    if (box.dataset.auto === '1') box.checked = !died && !veryOld;
+    else if (died) box.checked = false;
+    sync();
+  };
+  for (const name of ['death_date', 'birth_date']) {
+    $(`input[name="${name}"]`, form)?.addEventListener('change', auto);
+  }
+  $('input[name="death_place"]', form)?.addEventListener('change', () => {
+    if (!touched && valueOf('death_place').trim() && box.checked) {
+      box.checked = false;
+      sync();
+    }
+  });
   sync();
 }
 
@@ -262,27 +294,31 @@ export function residenceModal(person, index = null, { onSaved } = {}) {
       const removeBtn = $('[data-remove-row]', form);
       if (index == null) removeBtn.remove();
       $('[data-cancel]', el).onclick = close;
-      const save = async (next, message) => {
+      const submitBtn = $('button[type=submit]', form);
+      const save = async (next, message, btn) => {
+        if (btn?.disabled) return;
+        if (btn) busy(btn, true, 'Saving...');
         try {
           await api.put(`/api/people/${person.id}`, { residences: next });
           close();
           toast(message, 'success');
           onSaved?.();
         } catch (err) {
+          if (btn) busy(btn, false);
           showError(err);
         }
       };
       if (index != null) {
-        removeBtn.onclick = () => save(list.filter((_, i) => i !== index), 'Place removed.');
+        removeBtn.onclick = () => save(list.filter((_, i) => i !== index), 'Place removed.', removeBtn);
       }
       form.onsubmit = async (e) => {
         e.preventDefault();
         const [home] = readRows(form);
         if (!home.place && !home.address && !home.note) return showError(new Error('Add a town, an address or a few words about the place.'));
-        if (index == null) list.push(home);
-        else list[index] = home;
-        busy($('button[type=submit]', form), true, 'Saving...');
-        await save(list, 'Saved.');
+        const next = [...list];
+        if (index == null) next.push(home);
+        else next[index] = home;
+        await save(next, 'Saved.', submitBtn);
       };
     },
   });
@@ -329,8 +365,16 @@ export function partnershipFields(pt = {}) {
 function wirePartnership(form) {
   const box = $('.pt-fields', form);
   if (!box) return;
+  // Divorced and annulled only fit a marriage, and "separated" doesn't fit
+  // two people who were never a couple.
+  const NOT_FOR = { partner: ['divorced', 'annulled'], engaged: ['divorced', 'annulled'], coparents: ['divorced', 'annulled', 'separated'] };
   const sync = () => {
     const kind = form.elements.kind?.value || 'married';
+    const hide = NOT_FOR[kind] || [];
+    $$('input[name=end_reason]', box).forEach((r) => {
+      r.closest('label').hidden = hide.includes(r.value);
+      if (r.checked && hide.includes(r.value)) $('input[name=end_reason][value=ended]', box).checked = true;
+    });
     const end = form.elements.end_reason?.value || '';
     $('.pt-start', box).hidden = kind === 'coparents';
     $('[data-start-label]', box).textContent = START_LABEL[kind] || 'Date';
@@ -358,6 +402,10 @@ const RELATIONS = {
 // detail is the response of GET /api/people/:id
 export function addRelativeModal(detail, { onSaved, relation: initialRelation = 'child' } = {}) {
   const p = detail.person;
+  // Best guess for a new child's other parent: the most recent partner they are still with.
+  // Exes and "not known" come after, so nobody gets an ex added as a parent by accident.
+  const current = detail.partners.filter((sp) => !sp.union_end_reason).reverse();
+  const ended = detail.partners.filter((sp) => sp.union_end_reason);
   const canSibling = detail.parents.some((x) => !x.link_kind || x.link_kind === 'birth' || x.link_kind === 'adopted');
   openModal({
     title: `Add a relative of ${p.display_name}`,
@@ -370,8 +418,10 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
       <div class="other-parent" hidden>
         <label>Other parent
           <select name="other_parent_id">
-            ${detail.partners.map((sp) => html`<option value="${sp.id}">${sp.display_name}</option>`)}
-            <option value="">Not known or not in the tree</option>
+            ${current.map((sp) => html`<option value="${sp.id}">${sp.display_name}</option>`)}
+            ${!current.length ? html`<option value="">Not known or not in the tree</option>` : ''}
+            ${ended.map((sp) => html`<option value="${sp.id}">${sp.display_name} (${PARTNER_END_WORD[sp.union_end_reason] || 'ex'})</option>`)}
+            ${current.length ? html`<option value="">Not known or not in the tree</option>` : ''}
           </select></label>
       </div>
       <fieldset><legend>Who is it?</legend><div class="seg">
@@ -399,7 +449,8 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
       const picker = personPicker($('.existing-picker', el), { exclude: [p.id] });
       const sync = () => {
         const rel = form.elements.relation.value;
-        $('.other-parent', form).hidden = !(rel === 'child' && detail.partners.length);
+        const existingMode = form.elements.mode.value === 'existing';
+        $('.other-parent', form).hidden = !(rel === 'child' && detail.partners.length && !existingMode);
         $('.link-kind', form).hidden = rel === 'spouse' || rel === 'sibling';
         $('.rel-spouse', form).hidden = rel !== 'spouse';
         const existing = form.elements.mode.value === 'existing';
@@ -420,7 +471,7 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
         const relation = data.relation;
         const link = { relation, guess: !!data.guess, guess_note: data.guess ? data.guess_note : '' };
         if (relation === 'parent' || relation === 'child') link.link_kind = data.link_kind;
-        if (relation === 'child' && data.other_parent_id) link.other_parent_id = data.other_parent_id;
+        if (relation === 'child' && data.other_parent_id && data.mode !== 'existing') link.other_parent_id = data.other_parent_id;
         if (relation === 'spouse') Object.assign(link, partnershipData(data));
         busy(btn, true, 'Saving...');
         try {

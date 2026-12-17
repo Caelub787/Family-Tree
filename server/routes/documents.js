@@ -35,7 +35,8 @@ function idParam(value) {
 
 function mustGetDoc(id, req) {
   const d = getDocument(id);
-  if (!d || (d.is_private && !req.isFamily)) throw httpError(404, 'That document was not found.');
+  if (!d) throw httpError(404, 'That document was not found.');
+  if (d.is_private && !req.isFamily) throw httpError(403, 'This one is only for signed in family. Sign in to see it.');
   return d;
 }
 

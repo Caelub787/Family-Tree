@@ -1,9 +1,24 @@
 import { api } from '../api.js';
-import { state, loadSettings, go } from '../app.js';
-import { html, setHTML, $, $$, showError, busy } from '../ui.js';
+import { state, loadSettings, go, me, signOut } from '../app.js';
+import { html, setHTML, $, $$, showError, busy, avatar } from '../ui.js';
 
 export async function render(app, { params, query }) {
   const s = state.settings;
+  // Already signed in: say so instead of showing the forms again.
+  const user = me();
+  if (user) {
+    setHTML(app, html`<div class="auth-page"><div class="empty-hero">
+      ${avatar({ display_name: user.display_name || user.username }, 'lg')}
+      <h1>You're signed in</h1>
+      <p class="muted">You're signed in as ${user.display_name || user.username}.</p>
+      <div class="action-row center-row">
+        <a class="btn btn-primary" href="#/">Go to the tree</a>
+        <a class="btn" href="#/me">Your account</a>
+        <button type="button" class="btn btn-ghost" id="sign-out">Sign out</button>
+      </div></div></div>`);
+    $('#sign-out').onclick = () => signOut().catch(showError);
+    return;
+  }
   let mode = params[0] === 'join' ? 'join' : 'login';
   let shared = !s.can_view && !s.joining_on;
 

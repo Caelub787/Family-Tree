@@ -107,19 +107,23 @@ export async function render(app, { query }) {
 
   let offset = 0;
   let loaded = [];
+  let latest = 0;
   async function load(reset) {
+    // Only the newest request gets to draw. On a slow connection, quick taps on
+    // filters or fast typing would otherwise mix two sets of results together.
+    const mine = ++latest;
+    const { filter, ...rest } = f;
+    const params = new URLSearchParams({ ...rest, limit: PAGE, offset: reset ? 0 : offset });
+    if (filter === 'unsorted') params.set('unsorted', '1');
+    const data = await api.get(`/api/documents?${params}`);
+    if (mine !== latest || !grid.isConnected) return;
     if (reset) {
       offset = 0;
       loaded = [];
     }
-    const { filter, ...rest } = f;
-    const params = new URLSearchParams({ ...rest, limit: PAGE, offset });
-    if (filter === 'unsorted') params.set('unsorted', '1');
-    const data = await api.get(`/api/documents?${params}`);
     loaded = loaded.concat(data.items);
     offset += data.items.length;
-    if (!$('#doc-grid')) return;
-    setHTML($('#doc-grid'), loaded.length ? loaded.map((d) => docCard(d)) : '');
+    setHTML(grid, loaded.length ? loaded.map((d) => docCard(d)) : '');
     if (!loaded.length) {
       const filtered = f.q || f.type || f.person || f.filter;
       setHTML($('#doc-count'), f.filter && !f.q && !f.type && !f.person ? 'Everything has names. Nice work!'
@@ -129,6 +133,7 @@ export async function render(app, { query }) {
     }
     $('#more').hidden = loaded.length >= data.total;
   }
+  const grid = $('#doc-grid');
   $('#more').onclick = () => load(false).catch(showError);
   await load(true);
 

@@ -47,6 +47,15 @@ export function isImage(mime) {
   return WEB_IMAGES.has(mime) || CONVERT_IMAGES.has(mime);
 }
 
+// Photos, scans, PDFs and plain text. Audio, video and Word files are kept
+// in the archive but the AI cannot read them, so they are never queued.
+const AI_TYPES = [...WEB_IMAGES, ...CONVERT_IMAGES, 'application/pdf', 'text/plain'];
+export function aiCanRead(mime) {
+  return AI_TYPES.includes(mime);
+}
+// The same test for SQL, on a documents table called d.
+export const AI_READABLE_SQL = `d.mime_type IN (${AI_TYPES.map((t) => `'${t}'`).join(', ')})`;
+
 export function needsViewCopy(mime) {
   return CONVERT_IMAGES.has(mime);
 }

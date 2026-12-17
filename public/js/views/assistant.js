@@ -3,6 +3,9 @@ import { canUseAI, canChat, aiReady, isFamily } from '../app.js';
 import { html, setHTML, $, $$, renderRichText, showError, plural, icon } from '../ui.js';
 
 const KEY = 'assistant-chat';
+// The job id of a question still being answered, so leaving the page and
+// coming back picks the answer up instead of losing it.
+const PENDING = 'assistant-pending';
 let controller = null;
 
 const SUGGESTIONS = [
@@ -93,9 +96,46 @@ export async function render(app) {
   });
   $('#clear-chat').onclick = () => {
     controller?.abort();
+    sessionStorage.removeItem(PENDING);
     messages = [];
     saveChat(messages);
     draw();
+    $('#send-btn').disabled = false;
+  };
+
+  // Waits for the answer to a question and adds it to the chat.
+  const waitFor = async (jobId) => {
+    const btn = $('#send-btn');
+    btn.disabled = true;
+    controller = new AbortController();
+    const mine = controller;
+    let finished = true;
+    try {
+      const job = await watchJob(jobId, (j) => j.status !== 'done' && $('#chat-log') && draw(j.progress), { interval: 1500, signal: mine.signal });
+      if (!job) {
+        // Left the page or started over. The answer is picked up next time.
+        finished = false;
+        return;
+      }
+      if (job.status === 'error') throw new Error(job.error);
+      messages.push({ role: 'assistant', content: job.result.answer, saved: job.result.saved });
+    } catch (err) {
+      if (err.status === 404) {
+        messages.push({ role: 'assistant', content: 'Sorry, that answer was lost. Please ask again.', error: true });
+      } else {
+        showError(err);
+        messages.push({ role: 'assistant', content: `Sorry, that did not work: ${err.message}`, error: true });
+      }
+    } finally {
+      if (finished && sessionStorage.getItem(PENDING) === String(jobId)) {
+        sessionStorage.removeItem(PENDING);
+        saveChat(messages);
+      }
+      if ($('#chat-log') && !mine.signal.aborted) {
+        draw();
+        btn.disabled = false;
+      }
+    }
   };
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -108,25 +148,29 @@ export async function render(app) {
     draw([]);
     const btn = $('#send-btn');
     btn.disabled = true;
-    controller = new AbortController();
+    let jobId;
     try {
-      const { job_id: jobId } = await api.post('/api/ai/chat', {
+      ({ job_id: jobId } = await api.post('/api/ai/chat', {
         messages: messages.filter((m) => !m.error).map(({ role, content }) => ({ role, content })),
-      });
-      const job = await watchJob(jobId, (j) => j.status !== 'done' && draw(j.progress), { interval: 1500, signal: controller.signal });
-      if (!job) return;
-      if (job.status === 'error') throw new Error(job.error);
-      messages.push({ role: 'assistant', content: job.result.answer, saved: job.result.saved });
+      }));
     } catch (err) {
       showError(err);
       messages.push({ role: 'assistant', content: `Sorry, that did not work: ${err.message}`, error: true });
-    } finally {
       saveChat(messages);
       if ($('#chat-log')) {
         draw();
         btn.disabled = false;
       }
+      return;
     }
+    sessionStorage.setItem(PENDING, String(jobId));
+    await waitFor(jobId);
   };
+
+  const pending = sessionStorage.getItem(PENDING);
+  if (pending) {
+    draw([]);
+    waitFor(pending);
+  }
   return () => controller?.abort();
 }
