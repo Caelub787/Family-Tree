@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Family Archive</title>
+  <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/vendor/family-chart/styles/family-chart.css">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a href="#/" class="brand">
+      <img src="/img/icon.svg" alt="" width="30" height="30">
+      <span id="site-title">Family Archive</span>
+    </a>
+    <nav class="main-nav" id="main-nav"></nav>
+    <div class="account" id="account"></div>
+  </header>
+  <main id="app" class="app"></main>
+  <div id="modal-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <script src="/vendor/d3/d3.min.js"></script>
+  <script src="/vendor/family-chart/family-chart.min.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

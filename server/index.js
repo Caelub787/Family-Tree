@@ -1,0 +1,80 @@
+import path from 'node:path';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import multer from 'multer';
+import { PORT, ROOT_DIR, SESSION_SECRET, IS_PROD, EDIT_PASSWORD, AI_ENABLED, DATA_DIR } from './config.js';
+import './db.js';
+import { attachRole, login, logout } from './auth.js';
+import peopleRoutes from './routes/people.js';
+import documentRoutes, { filesRouter } from './routes/documents.js';
+import aiRoutes from './routes/ai.js';
+import adminRoutes from './routes/admin.js';
+
+const app = express();
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  next();
+});
+
+app.get('/healthz', (_req, res) => res.send('ok'));
+
+app.use(express.json({ limit: '2mb' }));
+app.use(cookieParser(SESSION_SECRET));
+app.use(attachRole);
+
+// Only accept changes sent by our own pages (JSON or uploads), never plain cross site forms.
+app.use('/api', (req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const origin = req.get('origin');
+  if (origin) {
+    try {
+      if (new URL(origin).host !== req.get('host')) return res.status(403).json({ error: 'Blocked a request from another website.' });
+    } catch {
+      return res.status(403).json({ error: 'Blocked a request from another website.' });
+    }
+  }
+  next();
+});
+
+app.post('/api/login', login);
+app.post('/api/logout', logout);
+app.use('/api', adminRoutes);
+app.use('/api', peopleRoutes);
+app.use('/api', documentRoutes);
+app.use('/api', aiRoutes);
+app.use(filesRouter);
+
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
+
+// Libraries used by the tree page, served from our own server.
+const nm = path.join(ROOT_DIR, 'node_modules');
+app.use('/vendor/d3', express.static(path.join(nm, 'd3', 'dist'), { maxAge: '7d' }));
+app.use('/vendor/family-chart', express.static(path.join(nm, 'family-chart', 'dist'), { maxAge: '7d' }));
+
+app.use(express.static(path.join(ROOT_DIR, 'public'), { maxAge: IS_PROD ? '1h' : 0 }));
+app.get('/{*splat}', (_req, res) => res.sendFile(path.join(ROOT_DIR, 'public', 'index.html')));
+
+// Friendly error messages for the web page.
+app.use((err, req, res, _next) => {
+  let status = err.status || err.statusCode || 500;
+  let message = err.expose || status < 500 ? err.message : 'Something went wrong on the server.';
+  if (err instanceof multer.MulterError) {
+    status = 400;
+    message = err.code === 'LIMIT_FILE_SIZE' ? 'One of the files is too big.' : `Upload problem: ${err.message}`;
+  }
+  if (status >= 500) console.error(err);
+  if (req.path.startsWith('/api') || req.path.startsWith('/files')) return res.status(status).json({ error: message });
+  res.status(status).send(message);
+});
+
+app.listen(PORT, () => {
+  console.log(`Family archive running on port ${PORT}`);
+  console.log(`Data folder: ${DATA_DIR}`);
+  if (!EDIT_PASSWORD) console.warn('EDIT_PASSWORD is not set, so nobody can sign in to make changes yet.');
+  if (!AI_ENABLED) console.warn('ANTHROPIC_API_KEY is not set, so the AI features are turned off.');
+});

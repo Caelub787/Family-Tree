@@ -1,0 +1,30 @@
+# Render reads this file when you choose New > Blueprint and pick this repo.
+# It sets up one website with a disk that keeps the uploads and the database
+# safe between restarts.
+services:
+  - type: web
+    name: family-archive
+    runtime: node
+    # A paid plan is needed because free sites can't have a disk, and without
+    # a disk every upload would be wiped each time the site restarts.
+    plan: starter
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    disk:
+      name: family-data
+      mountPath: /var/data
+      # You can make this bigger later in the Render dashboard (but not smaller).
+      sizeGB: 10
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /var/data
+      - key: SESSION_SECRET
+        generateValue: true
+      # Render will ask you to type these in when you create the Blueprint.
+      - key: EDIT_PASSWORD
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false

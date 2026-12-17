@@ -1,0 +1,72 @@
+// Small helpers for talking to the server.
+
+export class ApiError extends Error {
+  constructor(message, status, data) {
+    super(message);
+    this.status = status;
+    this.data = data;
+  }
+}
+
+async function request(method, url, body) {
+  const opts = { method, headers: {}, credentials: 'same-origin' };
+  if (body instanceof FormData) opts.body = body;
+  else if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  let res;
+  try {
+    res = await fetch(url, opts);
+  } catch {
+    throw new ApiError('Could not reach the website. Check your internet connection.', 0);
+  }
+  let data = null;
+  const text = await res.text();
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = { error: text };
+  }
+  if (!res.ok) throw new ApiError(data?.error || `Something went wrong (${res.status}).`, res.status, data);
+  return data;
+}
+
+export const api = {
+  get: (url) => request('GET', url),
+  post: (url, body = {}) => request('POST', url, body),
+  put: (url, body = {}) => request('PUT', url, body),
+  del: (url, body) => request('DELETE', url, body),
+};
+
+// Upload with a progress callback (fetch cannot report upload progress).
+export function uploadWithProgress(url, formData, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
+    xhr.onload = () => {
+      let data = null;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(new ApiError(data?.error || `Upload failed (${xhr.status}).`, xhr.status, data));
+    };
+    xhr.onerror = () => reject(new ApiError('The upload was interrupted. Check your connection and try again.', 0));
+    xhr.send(formData);
+  });
+}
+
+// Wait for a background AI job, calling onUpdate with each new state.
+export async function watchJob(jobId, onUpdate, { interval = 1500, signal } = {}) {
+  for (;;) {
+    if (signal?.aborted) return null;
+    const { job } = await api.get(`/api/jobs/${jobId}`);
+    onUpdate?.(job);
+    if (job.status === 'done' || job.status === 'error') return job;
+    await new Promise((r) => setTimeout(r, interval));
+  }
+}
