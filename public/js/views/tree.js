@@ -89,7 +89,7 @@ function cardHtml(d) {
       <div class="tcard-text">
         <div class="tcard-name">${esc(p.name)}</div>
         <div class="tcard-dates">${esc(p.life_span || '')}</div>
-        ${p.rel ? `<div class="tcard-rel">${esc(p.rel)}</div>` : ''}
+        ${p.rel ? `<div class="tcard-rel" title="${esc(p.rel)}">${esc(p.rel)}</div>` : ''}
       </div>
     </div>`;
 }
