@@ -11,6 +11,8 @@ import * as settingsView from './views/settings.js';
 import * as loginView from './views/login.js';
 import * as meView from './views/me.js';
 import * as placeView from './views/place.js';
+import * as sortView from './views/sort.js';
+import { installDatePickers } from './datefield.js';
 
 export const state = { settings: null };
 
@@ -45,6 +47,7 @@ const routes = [
   { path: /^\/(login|join)$/, view: loginView, nav: 'me', open: true },
   { path: /^\/me$/, view: meView, nav: 'me', need: 'family' },
   { path: /^\/place$/, view: placeView, nav: 'me', need: 'account' },
+  { path: /^\/sort$/, view: sortView, nav: 'documents', need: 'family' },
 ];
 
 function drawNav() {
@@ -94,6 +97,9 @@ export async function openAddMenu() {
       sub: 'Take photos of letters, photos and clippings, or pick files', href: `#/upload${personId ? `?person=${personId}` : ''}`,
     },
   ];
+  actions.push({
+    icon: 'stack', title: 'Sort photos', sub: 'Go through photos one at a time and say who is in them', href: '#/sort',
+  });
   if (needsPlacing()) {
     actions.push({ icon: 'userPlus', title: 'Add yourself to the tree', sub: 'Find your spot and fill in anyone in between', href: '#/place' });
   }
@@ -207,5 +213,38 @@ export async function signOut() {
   go('#/');
 }
 
+// Phones: while the keyboard is up, hide the bottom bars so they don't float
+// over the page, and keep popups inside the part of the screen you can see.
+function watchKeyboard() {
+  const typingTarget = (el) => !!el && (el.matches('textarea, [contenteditable="true"]')
+    || (el.matches('input') && !/^(checkbox|radio|button|submit|file|range|color|hidden)$/.test(el.type)));
+  const touch = matchMedia('(pointer: coarse)').matches;
+  let timer = null;
+  document.addEventListener('focusin', (e) => {
+    if (!touch || !typingTarget(e.target)) return;
+    clearTimeout(timer);
+    document.body.classList.add('typing');
+  });
+  document.addEventListener('focusout', (e) => {
+    if (!touch || !typingTarget(e.target)) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!typingTarget(document.activeElement)) document.body.classList.remove('typing');
+    }, 120);
+  });
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const root = document.documentElement;
+  const update = () => {
+    root.style.setProperty('--vv-h', `${Math.round(vv.height)}px`);
+    root.style.setProperty('--vv-top', `${Math.round(vv.offsetTop)}px`);
+  };
+  vv.addEventListener('resize', update);
+  vv.addEventListener('scroll', update);
+  update();
+}
+
+installDatePickers();
+watchKeyboard();
 window.addEventListener('hashchange', route);
 route();

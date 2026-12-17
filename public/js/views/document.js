@@ -4,6 +4,9 @@ import {
   html, setHTML, $, $$, openModal, formData, showError, toast, confirmDialog, personPicker, fileSize, docIcon,
   renderRichText, invalidatePeople, busy, icon, shortDate,
 } from '../ui.js';
+import { dateField } from '../datefield.js';
+import { addPersonToDocModal, mountNotes } from '../docpeople.js';
+import { useAsPhotoModal } from '../photo.js';
 
 let stop = null;
 
@@ -22,7 +25,9 @@ function viewer(d) {
 export async function render(app, { params }) {
   stop?.();
   const id = Number(params[0]);
-  const { document: d, prev_id: prevId, next_id: nextId, can_edit: canEdit, uploaded_by: uploadedBy } = await api.get(`/api/documents/${id}`);
+  const {
+    document: d, prev_id: prevId, next_id: nextId, can_edit: canEdit, uploaded_by: uploadedBy, notes = [],
+  } = await api.get(`/api/documents/${id}`);
   const family = isFamily();
   const linkedIds = d.people.map((p) => p.id);
   const suggestions = (d.ai_people || []).filter((s) => s.person_id && !linkedIds.includes(s.person_id));
@@ -54,8 +59,15 @@ export async function render(app, { params }) {
           ${uploadedBy ? html`<div class="muted small">Added by ${uploadedBy}</div>` : ''}
           ${canEdit ? html`<div class="action-row" style="margin-top:10px">
             <button class="btn btn-small" id="edit-doc">${icon('edit')} Edit details</button>
-            ${d.is_image && d.people.length ? html`<button class="btn btn-small" id="use-photo">${icon('photo')} Use as their photo</button>` : ''}
+            ${d.is_image && (d.view_url || d.thumb_url) && d.people.length ? html`<button class="btn btn-small" id="use-photo">${icon('photo')} Use as their photo</button>` : ''}
             <button class="btn btn-small btn-danger-ghost" id="delete-doc">${icon('trash')} Delete</button>
+          </div>` : ''}
+
+          ${d.needs_names ? html`<div class="notice notice-who">
+            <span class="who-mark">?</span>
+            <div><strong>Not everyone in this has a name yet.</strong>
+              <div class="small">If you know who someone is, add them below or leave a note.</div>
+              ${family ? html`<button class="btn btn-small" id="names-done" style="margin-top:8px">${icon('check')} Everyone is named now</button>` : ''}</div>
           </div>` : ''}
 
           <div class="section">
@@ -66,7 +78,17 @@ export async function render(app, { params }) {
                 : html`<span class="muted small">No one linked yet.</span>`}
             </div>
             ${family ? html`<div style="margin-top:10px"><div id="people-picker"></div>
-              <button class="btn btn-small" id="add-people" style="margin-top:8px">${icon('link')} Link these people</button></div>` : ''}
+              <div class="action-row" style="margin-top:8px">
+                <button class="btn btn-small" id="add-people">${icon('link')} Link these people</button>
+                <button class="btn btn-small btn-ghost" id="add-new-person">${icon('userPlus')} Someone not on the tree</button>
+              </div>
+              ${!d.needs_names ? html`<button class="link-btn" id="names-flag" style="margin-top:8px">${icon('question')} Not sure who everyone is? Mark it so family can help</button>` : ''}
+            </div>` : ''}
+          </div>
+
+          <div class="section">
+            <h3>${icon('note')} Family notes ${notes.length ? html`<span class="count">${notes.length}</span>` : ''}</h3>
+            <div id="doc-notes"></div>
           </div>
 
           ${d.description ? html`<div class="section"><h3>Notes</h3><div class="prose">${renderRichText(d.description)}</div></div>` : ''}
@@ -86,12 +108,17 @@ export async function render(app, { params }) {
             </div>
             ${d.ai_summary ? html`<div class="prose">${renderRichText(d.ai_summary)}</div>` : ''}
             ${d.ai_facts?.length ? html`<h4>Facts</h4><ul class="facts-list">${d.ai_facts.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
+            ${family && suggestions.length > 1 ? html`<button class="btn btn-small btn-primary" id="link-all" style="margin-top:6px">${icon('link')} Link all ${suggestions.length} people it found</button>` : ''}
             ${family && suggestions.length ? html`<h4>People the AI thinks are in it</h4>
               <ul class="suggest-list">${suggestions.map((s) => html`<li>
                 <div><strong>${s.name}</strong> <span class="muted small">(${s.role}, ${s.confidence} match)</span></div>
                 <div class="muted small">${s.reason}</div>
                 <button class="btn btn-small" data-suggest="${s.person_id}" style="margin-top:6px">${icon('link')} Link to the tree</button></li>`)}</ul>` : ''}
-            ${others.length ? html`<h4>Other names in it</h4><p class="small">${others.map((s) => `${s.name} (${s.role})`).join(', ')}</p>` : ''}
+            ${others.length ? html`<h4>Names in it that aren't on the tree</h4>
+              <ul class="suggest-list">${others.map((s, i) => html`<li>
+                <div><strong>${s.name}</strong> <span class="muted small">(${s.role})</span></div>
+                ${s.reason ? html`<div class="muted small">${s.reason}</div>` : ''}
+                ${family ? html`<button class="btn btn-small" data-add-name="${i}" style="margin-top:6px">${icon('userPlus')} Add to the tree</button>` : ''}</li>`)}</ul>` : ''}
           </div>` : ''}
 
           <div class="section">
@@ -112,8 +139,34 @@ export async function render(app, { params }) {
   if (img) img.onclick = () => img.classList.toggle('zoomed');
 
   if (aiBusy) watchDocument(d.id, refresh);
+  mountNotes($('#doc-notes'), d.id, notes, { canAdd: family });
 
   if (family) {
+    const setNeedsNames = async (value) => {
+      try {
+        await api.put(`/api/documents/${d.id}/needs-names`, { value });
+        toast(value ? 'Marked. It shows under "Needs sorting" so family can help.' : 'Thanks! Marked as all named.', 'success');
+        refresh();
+      } catch (err) {
+        showError(err);
+      }
+    };
+    $('#names-done')?.addEventListener('click', () => setNeedsNames(false));
+    $('#names-flag')?.addEventListener('click', () => setNeedsNames(true));
+    $('#add-new-person').onclick = () => addPersonToDocModal({ docId: d.id, onDone: refresh });
+    $$('[data-add-name]').forEach((b) => {
+      b.onclick = () => addPersonToDocModal({ name: others[Number(b.dataset.addName)].name, docId: d.id, onDone: refresh });
+    });
+    $('#link-all')?.addEventListener('click', async () => {
+      try {
+        await api.post(`/api/documents/${d.id}/people`, { person_ids: suggestions.map((s) => s.person_id) });
+        invalidatePeople();
+        toast('Linked everyone it found.', 'success');
+        refresh();
+      } catch (err) {
+        showError(err);
+      }
+    });
     const picker = personPicker($('#people-picker'), { multiple: true, exclude: linkedIds, placeholder: 'Add people by name...' });
     $('#add-people').onclick = async () => {
       const ids = picker.getIds();
@@ -194,26 +247,7 @@ export async function render(app, { params }) {
   };
   $('#edit-doc').onclick = () => editDocModal(d, refresh);
   const usePhoto = $('#use-photo');
-  if (usePhoto) {
-    usePhoto.onclick = () => openModal({
-      title: 'Use this photo for...',
-      body: html`<p class="muted">It will show on their card in the tree.</p>
-        <div class="sheet-actions">${d.people.map((p) => html`<button class="sheet-action" data-person="${p.id}"><span class="ico">${icon('user')}</span><strong>${p.name}</strong></button>`)}</div>`,
-      onMount(el, close) {
-        $$('[data-person]', el).forEach((b) => {
-          b.onclick = async () => {
-            try {
-              await api.put(`/api/people/${b.dataset.person}`, { photo_doc_id: d.id });
-              close();
-              toast('Photo set.', 'success');
-            } catch (err) {
-              showError(err);
-            }
-          };
-        });
-      },
-    });
-  }
+  if (usePhoto) usePhoto.onclick = () => useAsPhotoModal(d, d.people);
   $('#delete-doc').onclick = async () => {
     const ok = await confirmDialog(`Delete "${d.title}" for good? The file and what was typed out from it will be removed.`, { okText: 'Delete', danger: true });
     if (!ok) return;
@@ -259,7 +293,7 @@ async function editDocModal(d, onSaved) {
       <label>Title<input name="title" value="${d.title}"></label>
       <label>Kind<select name="doc_type">${Object.entries(types).map(([k, l]) => html`<option value="${k}" ${d.doc_type === k ? 'selected' : ''}>${l}</option>`)}</select></label>
       <div class="grid-2">
-        <label>Date<input name="date_text" value="${d.date_text}" placeholder="12 March 1923, about 1950..."></label>
+        <div class="field"><span class="field-label">Date</span>${dateField('date_text', d.date_text, { placeholder: 'When is it from?' })}</div>
         <label>Place<input name="place" value="${d.place}"></label>
       </div>
       <label>Notes<textarea name="description" rows="4" placeholder="Who gave it to us, what we know about it...">${d.description}</textarea></label>

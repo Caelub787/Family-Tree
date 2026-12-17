@@ -10,6 +10,7 @@ export const ROOT_DIR = path.resolve(here, '..');
 export const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT_DIR, 'data'));
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 export const THUMB_DIR = path.join(DATA_DIR, 'thumbs');
+export const AVATAR_DIR = path.join(UPLOAD_DIR, 'avatars');
 export const DB_PATH = path.join(DATA_DIR, 'family.db');
 
 export const PORT = Number(process.env.PORT || 3000);

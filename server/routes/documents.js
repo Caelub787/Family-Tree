@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import { Router } from 'express';
 import multer from 'multer';
 import { db } from '../db.js';
-import { UPLOAD_DIR, MAX_UPLOAD_MB } from '../config.js';
+import path from 'node:path';
+import { UPLOAD_DIR, MAX_UPLOAD_MB, AVATAR_DIR } from '../config.js';
 import { requireView, requireFamily } from '../auth.js';
 import { canEditDoc, canEditPerson, canUseAI } from '../services/permissions.js';
 import { httpError } from '../services/people.js';
 import {
-  DOC_TYPES, cleanDocInput, shapeDoc, listDocuments, getDocument, linkPerson, titleFromFileName,
+  DOC_TYPES, cleanDocInput, shapeDoc, listDocuments, getDocument, linkPerson, titleFromFileName, docNotes,
 } from '../services/documents.js';
 import {
   guessMime, newStoredName, processUpload, removeStoredFiles, uploadPath, thumbPath, viewPath, needsViewCopy,
@@ -52,6 +53,7 @@ router.get('/documents', requireView, (req, res) => {
     personId: req.query.person,
     sort: req.query.sort,
     aiStatus: req.query.ai_status,
+    unsorted: req.query.unsorted === '1' && req.isFamily,
     limit: req.query.limit,
     offset: req.query.offset,
     isEditor: req.isFamily,
@@ -66,6 +68,7 @@ router.get('/documents/:id', requireView, (req, res) => {
     document: shapeDoc(d, { isEditor: req.isFamily, withPeople: true, full: true }),
     can_edit: canEditDoc(req, d),
     uploaded_by: req.isFamily && d.uploaded_by ? db.prepare('SELECT display_name FROM users WHERE id = ?').get(d.uploaded_by)?.display_name || null : null,
+    notes: docNotes(d.id, req),
     prev_id: prev?.id || null,
     next_id: next?.id || null,
   });
@@ -103,6 +106,7 @@ router.post('/documents', requireFamily, upload.array('files', 200), async (req,
       year: shared.year ?? null,
       place: shared.place || '',
       is_private: shared.is_private || 0,
+      needs_names: shared.needs_names || 0,
       file_name: f.filename,
       original_name: String(f.originalname || '').slice(0, 300),
       mime_type: mime,
@@ -166,6 +170,32 @@ router.delete('/documents/:id', requireFamily, (req, res) => {
   res.json({ ok: true });
 });
 
+// Family notes on a paper or photo, like "I think this is Aunt Rose on the left".
+router.post('/documents/:id/notes', requireFamily, (req, res) => {
+  const d = mustGetDoc(idParam(req.params.id), req);
+  const text = String(req.body?.text || '').trim().slice(0, 5000);
+  if (!text) throw httpError(400, 'Please write a note first.');
+  const author = req.user?.display_name || 'A family editor';
+  db.prepare('INSERT INTO document_notes (document_id, user_id, author, text) VALUES (?, ?, ?, ?)').run(d.id, req.user?.id || null, author, text);
+  res.status(201).json({ notes: docNotes(d.id, req) });
+});
+
+router.delete('/documents/:id/notes/:noteId', requireFamily, (req, res) => {
+  const d = mustGetDoc(idParam(req.params.id), req);
+  const note = db.prepare('SELECT * FROM document_notes WHERE id = ? AND document_id = ?').get(idParam(req.params.noteId), d.id);
+  if (!note) throw httpError(404, 'That note was not found.');
+  if (!req.isEditor && !(req.user && note.user_id === req.user.id)) throw httpError(403, 'Only an editor or whoever wrote a note can delete it.');
+  db.prepare('DELETE FROM document_notes WHERE id = ?').run(note.id);
+  res.json({ notes: docNotes(d.id, req) });
+});
+
+// Any family member can say "we still don't know who is in this" or "everyone is named now".
+router.put('/documents/:id/needs-names', requireFamily, (req, res) => {
+  const d = mustGetDoc(idParam(req.params.id), req);
+  db.prepare('UPDATE documents SET needs_names = ? WHERE id = ?').run(req.body?.value ? 1 : 0, d.id);
+  res.json({ ok: true });
+});
+
 // Any family member can say who is in a photo or paper.
 router.post('/documents/:id/people', requireFamily, (req, res) => {
   const id = idParam(req.params.id);
@@ -192,6 +222,17 @@ router.delete('/documents/:id/people/:personId', requireFamily, (req, res) => {
 
 // Files themselves. variant is original, view (browser friendly image) or thumb.
 export const filesRouter = Router();
+
+// Profile photos. The name changes every time a photo is replaced, so they can be cached for good.
+filesRouter.get('/files/avatar/:name', requireView, (req, res) => {
+  const name = String(req.params.name);
+  const owner = /^p\d+-[a-f0-9]{12}\.webp$/.test(name) && db.prepare('SELECT living FROM people WHERE avatar_file = ?').get(name);
+  // Living people's photos are for signed in family only.
+  if (!owner || (owner.living && !req.isFamily)) throw httpError(404, 'Not found.');
+  res.setHeader('Cache-Control', `${owner.living ? 'private' : 'public'}, max-age=31536000, immutable`);
+  res.type('image/webp');
+  res.sendFile(path.join(AVATAR_DIR, name));
+});
 filesRouter.get('/files/:id/:variant', requireView, (req, res) => {
   const d = mustGetDoc(idParam(req.params.id), req);
   const variant = req.params.variant;

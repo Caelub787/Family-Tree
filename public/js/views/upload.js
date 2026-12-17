@@ -1,6 +1,7 @@
 import { api, uploadWithProgress } from '../api.js';
 import { canUseAI, aiReady } from '../app.js';
 import { html, setHTML, $, $$, personPicker, showError, toast, plural, invalidatePeople, icon } from '../ui.js';
+import { dateField } from '../datefield.js';
 
 const BATCH = 8;
 const ACCEPT = 'image/*,application/pdf,.pdf,.tif,.tiff,.heic,.txt,audio/*,video/*,.doc,.docx';
@@ -29,12 +30,14 @@ export async function render(app, { query }) {
 
       <form class="form card" id="upload-form" style="margin-top:14px">
         <label>Who is in them?<div id="people-picker"></div>
-          <span class="hint">Pick everyone who shows up or is written about. You can add more later.</span></label>
+          <span class="hint">Pick everyone who shows up or is written about, as many people as you need. You can add more later.</span></label>
+        <label class="check"><input type="checkbox" name="needs_names"><span>Not sure who is in some of them
+          <span class="hint">They go in the "Needs sorting" pile, so anyone in the family can add names when they figure it out.</span></span></label>
         <details class="more"><summary>More details</summary>
           <label>Kind<select name="doc_type"><option value="">Work it out for me</option>
             ${Object.entries(types).map(([k, l]) => html`<option value="${k}">${l}</option>`)}</select></label>
           <div class="grid-2">
-            <label>Date<input name="date_text" placeholder="About 1950"></label>
+            <div class="field"><span class="field-label">Date</span>${dateField('date_text', '', { placeholder: 'When are they from?' })}</div>
             <label>Place<input name="place" placeholder="Town or country"></label>
           </div>
           <label>Notes<textarea name="description" rows="3" placeholder="Where these came from, who gave them to us..."></textarea></label>
@@ -138,6 +141,8 @@ export async function render(app, { query }) {
       files = [];
       drawFiles();
       const firstId = ids[0] || dups[0]?.id;
+      const allIds = [...ids, ...dups.map((x) => x.id)];
+      const many = allIds.length > 1;
       setHTML(progress, html`<div class="notice notice-success">
         <strong>${ids.length ? `Uploaded ${plural(ids.length, 'file')}.` : 'Nothing new to add.'}</strong>
         ${aiQueued ? html` The AI is reading ${aiQueued === 1 ? 'it' : 'them'} now. Check back in a few minutes to see what it found.` : ''}
@@ -145,10 +150,22 @@ export async function render(app, { query }) {
         ${dups.length ? html`<div class="small" style="margin-top:6px">${dups.length === 1 ? 'One file was' : `${dups.length} files were`} already in the archive, so no copy was added:
           ${dups.map((x, i) => html`${i ? ', ' : ''}<a href="#/document/${x.id}">${x.title}</a>`)}${picker.getIds().length ? `. The people you picked were linked to ${dups.length === 1 ? 'it' : 'them'}.` : '.'}</div>` : ''}
         ${aiSkipped ? html`<div class="small" style="margin-top:6px">${aiSkipped}</div>` : ''}
+        ${allIds.length ? html`<div class="sort-next">
+          <p class="small">${many ? 'Want to go through them now and say who is in each one?' : 'Want to say who is in it now?'}
+            If not, anything without names waits under <a href="#/documents?filter=unsorted">Needs sorting</a> for later.</p>
+          <button type="button" class="btn btn-primary btn-block" id="sort-now">${icon('stack')} ${many ? `Go through them one at a time (${allIds.length})` : 'Add who is in it'}</button>
+        </div>` : ''}
         <div class="form-actions left">
           ${firstId ? html`<a class="btn btn-small" href="#/document/${firstId}">Open ${ids.length + dups.length === 1 ? 'it' : 'the first one'}</a>` : ''}
           <a class="btn btn-small btn-ghost" href="#/documents?sort=newest">See the archive</a>
         </div></div>`);
+      const sortNow = $('#sort-now');
+      if (sortNow) {
+        sortNow.onclick = () => {
+          sessionStorage.setItem('sort-batch', JSON.stringify(allIds));
+          location.hash = '#/sort?batch=1';
+        };
+      }
       progress.scrollIntoView({ behavior: 'smooth', block: 'center' });
       toast('Upload finished.', 'success');
     } catch (err) {

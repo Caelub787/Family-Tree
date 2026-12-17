@@ -71,6 +71,13 @@ const ICONS = {
   refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/>',
   download: '<path d="M12 4v11M7 10l5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17"/>',
+  note: '<path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M15 20v-4a1 1 0 0 1 1-1h4M8 9h8M8 13h5"/>',
+  question: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7v.5M12 17.2v.1"/>',
+  stack: '<rect x="4" y="8" width="13" height="12" rx="2"/><path d="M8 5h10a2 2 0 0 1 2 2v10"/>',
+  pin: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>',
+  map: '<path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/>',
+  heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.3 4.2 4.2 0 0 1 19.5 10C19.5 15.4 12 20 12 20z"/>',
 };
 
 export function icon(name, cls = '') {
@@ -127,6 +134,15 @@ export function money(n) {
   return v < 1 && v > 0 ? `$${v.toFixed(2)}` : `$${v.toFixed(2).replace(/\.00$/, '')}`;
 }
 
+// A link that opens the address in the phone's map app: Apple Maps on an
+// iPhone or iPad, Google Maps everywhere else.
+export function mapUrl(where) {
+  const q = encodeURIComponent(where);
+  const ua = navigator.userAgent;
+  const apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  return apple ? `https://maps.apple.com/?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`;
+}
+
 export function isPhone() {
   return window.matchMedia('(max-width: 959px)').matches;
 }
@@ -138,6 +154,8 @@ export function toast(message, kind = 'info', ms = 4000) {
   const el = document.createElement('div');
   el.className = `toast toast-${kind}`;
   el.textContent = message;
+  // Keep it to two at a time so they don't pile up over the page.
+  while (root.children.length >= 2) root.firstElementChild.remove();
   root.appendChild(el);
   setTimeout(() => el.classList.add('show'), 10);
   setTimeout(() => {
@@ -316,7 +334,7 @@ export function personPicker(container, {
     const q = input.value.trim().toLowerCase();
     const matches = people
       .filter((p) => !exclude.includes(p.id) && !chosen.includes(p.id))
-      .filter((p) => !q || `${p.full_name} ${p.display_name} ${p.maiden_name || ''}`.toLowerCase().includes(q))
+      .filter((p) => !q || `${p.full_name} ${p.display_name} ${p.maiden_name || ''} ${p.aka || ''}`.toLowerCase().includes(q))
       .slice(0, 30);
     if (!matches.length) {
       setHTML(list, html`<div class="picker-empty">${people.length ? 'No one matches that name.' : (emptyText || 'No people in the tree yet.')}</div>`);
@@ -415,6 +433,7 @@ export function docCard(d, { showPeople = true } = {}) {
         ${d.thumb_url ? html`<img src="${d.thumb_url}" alt="" loading="lazy">` : html`<span class="doc-icon">${docIcon(d.doc_type)}</span>`}
         ${d.is_private ? html`<span class="badge badge-private" title="Only signed in family can see this">Private</span>` : ''}
         ${d.ai_status === 'running' || d.ai_status === 'queued' ? html`<span class="badge badge-ai">AI reading</span>` : ''}
+        ${d.needs_names ? html`<span class="badge badge-who" title="Not everyone in this has a name yet">? Who</span>` : ''}
       </div>
       <div class="doc-meta">
         <div class="doc-title">${d.title}</div>

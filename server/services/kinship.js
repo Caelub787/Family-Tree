@@ -2,6 +2,12 @@
 // "second cousin once removed", from the parent and partner links in the tree.
 import { db } from '../db.js';
 
+const guessKey = (childId, parentId) => `${childId}:${parentId}`;
+
+// Relationships that go through a link someone marked as a guess read as
+// "possible great aunt" and so on.
+const maybe = (guess, name) => (guess && name ? `possible ${name}` : name);
+
 function push(map, key, value) {
   if (!map.has(key)) map.set(key, []);
   map.get(key).push(value);
@@ -11,42 +17,62 @@ export function loadGraph() {
   const sex = new Map(db.prepare('SELECT id, sex FROM people').all().map((p) => [p.id, p.sex]));
   const parents = new Map();
   const partners = new Map();
-  for (const r of db.prepare('SELECT parent_id, child_id FROM parent_child').all()) push(parents, r.child_id, r.parent_id);
-  for (const r of db.prepare('SELECT person1_id, person2_id, kind FROM partnerships').all()) {
-    push(partners, r.person1_id, { id: r.person2_id, kind: r.kind });
-    push(partners, r.person2_id, { id: r.person1_id, kind: r.kind });
+  // Step, foster and guardian links: child id -> [{ id, kind }] and parent id -> [{ id, kind }].
+  const careParents = new Map();
+  const careChildren = new Map();
+  const guesses = new Set();
+  for (const r of db.prepare('SELECT parent_id, child_id, kind, guess FROM parent_child').all()) {
+    if (r.guess) guesses.add(guessKey(r.child_id, r.parent_id));
+    if (r.kind === 'birth' || r.kind === 'adopted') push(parents, r.child_id, r.parent_id);
+    else {
+      push(careParents, r.child_id, { id: r.parent_id, kind: r.kind, guess: !!r.guess });
+      push(careChildren, r.parent_id, { id: r.child_id, kind: r.kind, guess: !!r.guess });
+    }
   }
-  return { sex, parents, partners };
+  for (const r of db.prepare('SELECT person1_id, person2_id, kind, end_reason, guess FROM partnerships').all()) {
+    push(partners, r.person1_id, { id: r.person2_id, kind: r.kind, end: r.end_reason, guess: !!r.guess });
+    push(partners, r.person2_id, { id: r.person1_id, kind: r.kind, end: r.end_reason, guess: !!r.guess });
+  }
+  return { sex, parents, partners, careParents, careChildren, guesses };
 }
 
-// Everyone above `id` (and `id` itself at 0) with how many generations up they are.
+// Everyone above `id` (and `id` itself at 0): how many generations up they
+// are, and whether the way up goes through a guessed link.
 function ancestors(g, id) {
-  const depth = new Map([[id, 0]]);
+  const found = new Map([[id, { d: 0, guess: false }]]);
   let frontier = [id];
   let level = 0;
   while (frontier.length && level < 40) {
     level++;
     const next = [];
     for (const cur of frontier) {
+      const curGuess = found.get(cur).guess;
       for (const p of g.parents.get(cur) || []) {
-        if (!depth.has(p)) {
-          depth.set(p, level);
+        const guess = curGuess || g.guesses.has(guessKey(cur, p));
+        const had = found.get(p);
+        if (!had) {
+          found.set(p, { d: level, guess });
           next.push(p);
-        }
+        } else if (had.d === level && had.guess && !guess) had.guess = false;
       }
     }
     frontier = next;
   }
-  return depth;
+  return found;
 }
 
 // Closest shared ancestor: `up` generations above A, `down` generations above B.
+// A sure path wins over a guessed one of the same length.
 function bloodLink(aAnc, bAnc) {
   let best = null;
-  for (const [anc, down] of bAnc) {
-    const up = aAnc.get(anc);
-    if (up === undefined) continue;
-    if (!best || up + down < best.up + best.down) best = { up, down };
+  for (const [anc, b] of bAnc) {
+    const a = aAnc.get(anc);
+    if (!a) continue;
+    const guess = a.guess || b.guess;
+    const steps = a.d + b.d;
+    if (!best || steps < best.up + best.down || (steps === best.up + best.down && best.guess && !guess)) {
+      best = { up: a.d, down: b.d, guess };
+    }
   }
   return best;
 }
@@ -99,11 +125,31 @@ function bloodName({ up, down }, sex, half) {
   return `${deg} cousin${removed ? ` ${TIMES[removed] || `${removed} times`} removed` : ''}`;
 }
 
-function partnerWord(sex, kind) {
-  const ex = kind === 'divorced' ? 'ex ' : '';
-  if (kind === 'partner') return 'partner';
-  if (kind === 'engaged') return word(sex, 'fiancé', 'fiancée', 'fiancé');
+// True when a couple split up (not counting one of them dying).
+function isOver(p) {
+  if (!p.end || p.end === 'death') return false;
+  if (p.end === 'separated') return p.kind !== 'married';
+  return true;
+}
+
+function partnerWord(sex, p) {
+  const ex = isOver(p) ? 'ex ' : '';
+  if (p.kind === 'coparents') return word(sex, "child's father", "child's mother", "child's other parent");
+  if (p.kind === 'partner' || p.kind === 'unknown') return `${ex}partner`;
+  if (p.kind === 'engaged') return ex + word(sex, 'fiancé', 'fiancée', 'fiancé');
   return ex + word(sex, 'husband', 'wife', 'spouse');
+}
+
+function careParentWord(sex, kind) {
+  if (kind === 'step') return word(sex, 'stepfather', 'stepmother', 'step parent');
+  if (kind === 'foster') return word(sex, 'foster father', 'foster mother', 'foster parent');
+  return 'guardian';
+}
+
+function careChildWord(sex, kind) {
+  if (kind === 'step') return word(sex, 'stepson', 'stepdaughter', 'stepchild');
+  if (kind === 'foster') return word(sex, 'foster son', 'foster daughter', 'foster child');
+  return word(sex, 'ward', 'ward', 'ward');
 }
 
 function isHalfSibling(g, a, b) {
@@ -141,40 +187,55 @@ export function relationsTo(meId, g = loadGraph()) {
     const sex = g.sex.get(id);
 
     const direct = blood(myAnc, meId, id);
-    if (direct) return direct.name;
+    if (direct) return maybe(direct.guess, direct.name);
+
+    // My step, foster or guardian parent, or a child I raised that way.
+    const careParent = (g.careParents.get(meId) || []).find((x) => x.id === id);
+    if (careParent) return maybe(careParent.guess, careParentWord(sex, careParent.kind));
+    const careChild = (g.careChildren.get(meId) || []).find((x) => x.id === id);
+    if (careChild) return maybe(careChild.guess, careChildWord(sex, careChild.kind));
 
     // Married to me.
     const mine = myPartners.find((p) => p.id === id);
-    if (mine) return partnerWord(sex, mine.kind);
+    if (mine) return maybe(mine.guess, partnerWord(sex, mine));
 
     // Married to one of my blood relatives.
     let best = null;
     for (const p of g.partners.get(id) || []) {
       if (p.id === meId) continue;
       const rel = blood(myAnc, meId, p.id);
-      if (rel && (!best || rel.up + rel.down < best.rel.up + best.rel.down)) best = { rel, kind: p.kind };
+      if (rel && (!best || rel.up + rel.down < best.rel.up + best.rel.down)) best = { rel, link: p };
     }
-    if (best) {
-      const { up, down } = best.rel;
-      if (up === 1 && down === 0) return word(sex, 'stepfather', 'stepmother', 'step parent');
-      if (up === 0 && down === 1) return word(sex, 'son in law', 'daughter in law', 'child in law');
-      if (up === 1 && down === 1) return word(sex, 'brother in law', 'sister in law', 'sibling in law');
-      // An uncle's wife is just called an aunt.
-      if (down === 1 && up >= 2 && best.kind !== 'divorced') return bloodName({ up, down }, sex, false);
-      return `${best.rel.name}'s ${partnerWord(sex, best.kind)}`;
-    }
+    if (best) return maybe(best.rel.guess || best.link.guess, inLawName(best, sex));
 
     // A blood relative of my husband, wife or partner.
     for (const p of myPartners) {
       const rel = blood(anc(p.id), p.id, id);
       if (!rel) continue;
-      if (rel.up === 1 && rel.down === 0) return word(sex, 'father in law', 'mother in law', 'parent in law');
-      if (rel.up === 1 && rel.down === 1) return word(sex, 'brother in law', 'sister in law', 'sibling in law');
-      if (rel.up === 0 && rel.down === 1) return word(sex, 'stepson', 'stepdaughter', 'stepchild');
-      return `${partnerWord(g.sex.get(p.id), p.kind)}'s ${rel.name}`;
+      return maybe(p.guess || rel.guess, partnersFamilyName(rel, sex, p, g));
     }
     return null;
   };
+}
+
+function inLawName(best, sex) {
+  const { up, down } = best.rel;
+  if (up === 1 && down === 0) {
+    if (best.link.kind === 'coparents') return `${best.rel.name}'s ${partnerWord(sex, best.link)}`;
+    return (isOver(best.link) ? 'former ' : '') + word(sex, 'stepfather', 'stepmother', 'step parent');
+  }
+  if (up === 0 && down === 1) return word(sex, 'son in law', 'daughter in law', 'child in law');
+  if (up === 1 && down === 1) return word(sex, 'brother in law', 'sister in law', 'sibling in law');
+  // An uncle's wife is just called an aunt.
+  if (down === 1 && up >= 2 && !isOver(best.link) && best.link.kind === 'married') return bloodName({ up, down }, sex, false);
+  return `${best.rel.name}'s ${partnerWord(sex, best.link)}`;
+}
+
+function partnersFamilyName(rel, sex, p, g) {
+  if (rel.up === 1 && rel.down === 0) return word(sex, 'father in law', 'mother in law', 'parent in law');
+  if (rel.up === 1 && rel.down === 1) return word(sex, 'brother in law', 'sister in law', 'sibling in law');
+  if (rel.up === 0 && rel.down === 1) return word(sex, 'stepson', 'stepdaughter', 'stepchild');
+  return `${partnerWord(g.sex.get(p.id), p)}'s ${rel.name}`;
 }
 
 export function relationshipBetween(meId, otherId) {

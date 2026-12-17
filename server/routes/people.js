@@ -1,9 +1,16 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { Router } from 'express';
-import { db } from '../db.js';
+import multer from 'multer';
+import sharp from 'sharp';
+import { db, parseJSON } from '../db.js';
+import { AVATAR_DIR } from '../config.js';
 import { requireView, requireEditor, requireFamily } from '../auth.js';
 import {
   cleanPersonInput, shapePerson, getPerson, parentsOf, childrenOf, partnersOf, siblingsOf,
-  addParent, addPartner, httpError, treeData, displayName,
+  addParent, addPartner, httpError, treeData, displayName, cleanPartnership, setParentKind, PARENT_KINDS,
+  setParentGuess, cleanGuess,
 } from '../services/people.js';
 import { listDocuments } from '../services/documents.js';
 import { relationsTo } from '../services/kinship.js';
@@ -26,6 +33,8 @@ function mustGetPerson(id) {
 
 const myPersonId = (req) => req.user?.person_id || null;
 
+const otherNamesText = (p) => parseJSON(p.other_names, []).map((n) => n.name).join(' ');
+
 router.get('/tree', requireView, (req, res) => {
   res.json({ people: treeData(req.isFamily, myPersonId(req)), me: myPersonId(req) });
 });
@@ -35,7 +44,7 @@ router.get('/people', requireView, (req, res) => {
   let rows = db.prepare('SELECT * FROM people ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE').all();
   if (q) {
     rows = rows.filter((p) =>
-      [p.first_name, p.middle_name, p.last_name, p.maiden_name, p.nickname].join(' ').toLowerCase().includes(q));
+      [p.first_name, p.middle_name, p.last_name, p.maiden_name, p.nickname, otherNamesText(p)].join(' ').toLowerCase().includes(q));
   }
   const counts = new Map(db.prepare(`SELECT dp.person_id, COUNT(*) AS n FROM document_people dp
     JOIN documents d ON d.id = dp.document_id ${req.isFamily ? '' : 'WHERE d.is_private = 0'}
@@ -49,6 +58,7 @@ router.get('/people', requireView, (req, res) => {
       return {
         id: s.id, display_name: s.display_name, full_name: s.full_name, life_span: s.life_span, sex: s.sex,
         last_name: s.last_name, maiden_name: s.maiden_name, birth_place: s.birth_place, photo_url: s.photo_url,
+        aka: s.details_hidden ? '' : [s.nickname, ...s.other_names.map((n) => n.name)].filter(Boolean).join(' · '),
         living: !!p.living, doc_count: counts.get(p.id) || 0, has_account: req.isFamily ? claimed.has(p.id) : undefined,
         relationship: rel, is_me: p.id === myPersonId(req),
       };
@@ -64,7 +74,8 @@ router.get('/people/:id', requireView, (req, res) => {
     const s = shapePerson(x, req.isFamily);
     return {
       id: s.id, display_name: s.display_name, life_span: s.life_span, sex: s.sex, photo_url: s.photo_url,
-      living: !!x.living, relationship: relTo(x.id),
+      living: !!x.living, relationship: relTo(x.id), link_kind: x.link_kind || undefined,
+      guess: !!x.link_guess, guess_note: x.link_guess && req.isFamily ? x.link_guess_note || '' : '',
     };
   };
   const partners = partnersOf(id).map((x) => ({
@@ -73,7 +84,9 @@ router.get('/people/:id', requireView, (req, res) => {
     kind: x.kind,
     union_date: req.isFamily || !(x.living && p.living) ? x.union_date : '',
     union_place: req.isFamily || !(x.living && p.living) ? x.union_place : '',
-    union_end: x.union_end,
+    union_end: req.isFamily || !(x.living && p.living) ? x.union_end : '',
+    union_end_reason: x.union_end_reason || '',
+    union_notes: req.isFamily ? x.union_notes : '',
   }));
   // Editors review everything. Family see new finds too. Visitors only see the ones an editor kept.
   const leadFilter = req.isEditor ? '' : req.isFamily ? "AND status != 'dismissed'" : "AND status = 'saved'";
@@ -120,15 +133,24 @@ router.post('/people', requireFamily, (req, res) => {
   res.status(201).json({ id });
 });
 
-// relation describes what `otherId` is to `personId`.
+// relation describes what `otherId` is to `personId`. link_kind says how a
+// parent and child are related (birth, adopted, step, foster, guardian).
+// guess and guess_note mark the new link as a guess.
 function connect(personId, relation, otherId, extra = {}) {
-  if (relation === 'parent') addParent(personId, otherId);
+  const linkKind = PARENT_KINDS[extra.link_kind] ? extra.link_kind : 'birth';
+  const guess = cleanGuess(extra);
+  if (relation === 'parent') addParent(personId, otherId, linkKind, guess);
   else if (relation === 'child') {
-    addParent(otherId, personId);
+    addParent(otherId, personId, linkKind, guess);
     // If the child was added from someone with a partner, that partner is
     // very likely the other parent. The form sends other_parent_id when chosen.
-    if (extra.other_parent_id) addParent(otherId, idParam(extra.other_parent_id));
-  } else if (relation === 'spouse') addPartner(personId, otherId, extra);
+    if (extra.other_parent_id) addParent(otherId, idParam(extra.other_parent_id), linkKind, guess);
+  } else if (relation === 'sibling') {
+    // A brother or sister shares this person's parents (birth or adopted).
+    const parents = parentsOf(personId).filter((x) => x.link_kind === 'birth' || x.link_kind === 'adopted');
+    if (!parents.length) throw httpError(400, 'Add a parent first, then brothers and sisters can hang off them.');
+    for (const parent of parents) addParent(otherId, parent.id, parent.link_kind, guess);
+  } else if (relation === 'spouse') addPartner(personId, otherId, cleanPartnership(extra));
   else throw httpError(400, 'Unknown relationship.');
 }
 
@@ -164,6 +186,7 @@ router.delete('/people/:id', requireFamily, (req, res) => {
   const person = mustGetPerson(id);
   if (!canDeletePerson(req, person)) throw httpError(403, 'Only an editor or whoever added this person can delete them.');
   db.prepare('DELETE FROM people WHERE id = ?').run(id);
+  removeAvatar(person.avatar_file);
   const root = db.prepare("SELECT value FROM settings WHERE key = 'root_person_id'").get();
   if (root && Number(root.value) === id) {
     const next = db.prepare('SELECT id FROM people ORDER BY id LIMIT 1').get();
@@ -200,15 +223,63 @@ router.put('/partnerships/:id', requireFamily, (req, res) => {
   const pt = db.prepare('SELECT * FROM partnerships WHERE id = ?').get(id);
   if (!pt) throw httpError(404, 'Not found.');
   mustEditEither(req, mustGetPerson(pt.person1_id), mustGetPerson(pt.person2_id));
-  const fields = {};
-  for (const k of ['kind', 'start_date', 'start_place', 'end_date', 'notes']) {
-    if (k in req.body) fields[k] = String(req.body[k] ?? '').trim().slice(0, 1000);
-  }
+  const fields = cleanPartnership(req.body);
   const cols = Object.keys(fields);
   if (cols.length) {
     db.prepare(`UPDATE partnerships SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`)
       .run(...cols.map((c) => fields[c]), id);
   }
+  res.json({ ok: true });
+});
+
+// Change how a parent and child are related (birth, adopted, step, foster or
+// guardian), or whether the link is a guess.
+router.put('/parent-links', requireFamily, (req, res) => {
+  const parentId = idParam(req.body.parent_id);
+  const childId = idParam(req.body.child_id);
+  mustEditEither(req, mustGetPerson(parentId), mustGetPerson(childId));
+  const exists = db.prepare('SELECT 1 FROM parent_child WHERE child_id = ? AND parent_id = ?').get(childId, parentId);
+  if (!exists) throw httpError(404, 'Those two are not linked as parent and child.');
+  db.transaction(() => {
+    if (req.body.kind) setParentKind(childId, parentId, String(req.body.kind));
+    setParentGuess(childId, parentId, req.body);
+  })();
+  res.json({ ok: true });
+});
+
+// Profile photos. The browser sends a square crop; we store a small copy.
+const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
+
+function removeAvatar(fileName) {
+  if (fileName) fs.rm(path.join(AVATAR_DIR, path.basename(fileName)), { force: true }, () => {});
+}
+
+router.post('/people/:id/photo', requireFamily, photoUpload.single('photo'), async (req, res) => {
+  const id = idParam(req.params.id);
+  const person = mustGetPerson(id);
+  mustEdit(req, person);
+  if (!req.file) throw httpError(400, 'No photo was received.');
+  const name = `p${id}-${crypto.randomBytes(6).toString('hex')}.webp`;
+  try {
+    await sharp(req.file.buffer, { failOn: 'none' })
+      .rotate()
+      .resize(480, 480, { fit: 'cover', position: 'attention' })
+      .webp({ quality: 86 })
+      .toFile(path.join(AVATAR_DIR, name));
+  } catch {
+    throw httpError(400, 'That photo could not be opened. Try a JPG or PNG.');
+  }
+  db.prepare('UPDATE people SET avatar_file = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(name, id);
+  removeAvatar(person.avatar_file);
+  res.json({ photo_url: `/files/avatar/${name}` });
+});
+
+router.delete('/people/:id/photo', requireFamily, (req, res) => {
+  const id = idParam(req.params.id);
+  const person = mustGetPerson(id);
+  mustEdit(req, person);
+  db.prepare('UPDATE people SET avatar_file = \'\', photo_doc_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(id);
+  removeAvatar(person.avatar_file);
   res.json({ ok: true });
 });
 

@@ -11,9 +11,12 @@ export async function render(app, { query }) {
     type: query.get('type') || '',
     person: query.get('person') || '',
     sort: query.get('sort') || 'date',
+    filter: isFamily() && query.get('filter') === 'unsorted' ? 'unsorted' : '',
   };
   let status = null;
   if (isEditor() && aiReady()) status = await api.get('/api/ai/status').catch(() => null);
+  // How many photos and papers still need names (nobody linked, or marked as not sure).
+  const unsorted = isFamily() ? (await api.get('/api/documents?unsorted=1&limit=1').catch(() => null))?.total || 0 : 0;
 
   setHTML(app, html`
     <div class="page">
@@ -21,6 +24,13 @@ export async function render(app, { query }) {
         <h1>Archive</h1>
         ${isFamily() ? html`<a class="btn btn-clay btn-small" href="#/upload">${icon('camera')} Add papers</a>` : ''}
       </div>
+      ${unsorted && !f.filter ? html`<div class="notice notice-who">
+        <span class="who-mark">?</span>
+        <div>${plural(unsorted, 'photo or paper still needs', 'photos and papers still need')} names. Know who is in them?
+          <div class="action-row" style="margin-top:8px">
+            <a class="btn btn-small btn-primary" href="#/sort">${icon('stack')} Go through them one at a time</a>
+            <button type="button" class="btn btn-small btn-ghost" data-show-unsorted>Show them</button>
+          </div></div></div>` : ''}
       ${status?.unread_documents ? html`<div class="notice notice-ai">
         ${plural(status.unread_documents, 'item has', 'items have')} not been read by the AI yet.
         It can type out the words, sum it up, and link it to the right people.
@@ -41,8 +51,12 @@ export async function render(app, { query }) {
           </select>
         </div>
         <input type="hidden" name="type" value="${f.type}">
+        <input type="hidden" name="filter" value="${f.filter}">
       </form>
+      ${f.filter ? html`<div class="notice notice-who small">Showing photos and papers that still need names.
+        <a class="btn btn-small btn-primary" href="#/sort" style="margin-left:6px">${icon('stack')} Go through them</a></div>` : ''}
       <div class="filter-chips" id="type-chips">
+        ${isFamily() ? html`<button type="button" class="filter-chip chip-who ${f.filter ? 'on' : ''}" data-filter="unsorted">? Needs sorting${unsorted ? ` (${unsorted})` : ''}</button>` : ''}
         <button type="button" class="filter-chip ${!f.type ? 'on' : ''}" data-type="">All</button>
         ${Object.entries(types).map(([k, label]) => html`<button type="button" class="filter-chip ${f.type === k ? 'on' : ''}" data-type="${k}">${label}</button>`)}
       </div>
@@ -58,9 +72,20 @@ export async function render(app, { query }) {
     for (const [k, v] of new FormData(form)) if (v && !(k === 'sort' && v === 'date')) params.set(k, v);
     const qs = params.toString();
     history.replaceState(null, '', `#/documents${qs ? `?${qs}` : ''}`);
-    Object.assign(f, { q: '', type: '', person: '', sort: 'date' }, Object.fromEntries(params));
+    Object.assign(f, { q: '', type: '', person: '', sort: 'date', filter: '' }, Object.fromEntries(params));
     load(true).catch(showError);
   };
+  const toggleUnsorted = (on) => {
+    form.elements.filter.value = on ? 'unsorted' : '';
+    // Redraw the page so the notices match.
+    const params = new URLSearchParams(location.hash.split('?')[1] || '');
+    if (on) params.set('filter', 'unsorted');
+    else params.delete('filter');
+    const qs = params.toString();
+    location.hash = `#/documents${qs ? `?${qs}` : ''}`;
+  };
+  $('[data-filter]')?.addEventListener('click', () => toggleUnsorted(!f.filter));
+  $('[data-show-unsorted]')?.addEventListener('click', () => toggleUnsorted(true));
   form.addEventListener('change', apply);
   form.addEventListener('input', (e) => {
     if (e.target.name !== 'q') return;
@@ -87,15 +112,18 @@ export async function render(app, { query }) {
       offset = 0;
       loaded = [];
     }
-    const params = new URLSearchParams({ ...f, limit: PAGE, offset });
+    const { filter, ...rest } = f;
+    const params = new URLSearchParams({ ...rest, limit: PAGE, offset });
+    if (filter === 'unsorted') params.set('unsorted', '1');
     const data = await api.get(`/api/documents?${params}`);
     loaded = loaded.concat(data.items);
     offset += data.items.length;
     if (!$('#doc-grid')) return;
     setHTML($('#doc-grid'), loaded.length ? loaded.map((d) => docCard(d)) : '');
     if (!loaded.length) {
-      const filtered = f.q || f.type || f.person;
-      setHTML($('#doc-count'), filtered ? 'Nothing matches that.' : html`Nothing here yet.${isFamily() ? html` <a href="#/upload">Add the first papers or photos</a>.` : ''}`);
+      const filtered = f.q || f.type || f.person || f.filter;
+      setHTML($('#doc-count'), f.filter && !f.q && !f.type && !f.person ? 'Everything has names. Nice work!'
+        : filtered ? 'Nothing matches that.' : html`Nothing here yet.${isFamily() ? html` <a href="#/upload">Add the first papers or photos</a>.` : ''}`);
     } else {
       $('#doc-count').textContent = data.total > loaded.length ? `Showing ${loaded.length} of ${data.total}` : plural(data.total, 'item');
     }

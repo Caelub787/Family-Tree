@@ -8,7 +8,15 @@ A website to keep all of Nana's old photos, letters, newspaper clippings and rec
 * **Family accounts.** Family members join with a family code, then sign in as themselves.
 * **Add yourself to the tree.** Once you join, the site walks you through finding your spot. You pick the closest relative already on the tree, say how you're related ("she's my grandma"), and fill in anyone in between, like your mom or dad. Everyone gets added and linked in one go.
 * **"Your grandmother", "your second cousin".** When you're signed in and on the tree, every card and page shows how that person is related to you.
-* **Works great on phones.** Bottom tabs, big buttons, and a camera button so you can snap photos of letters and clippings right from your phone. On a computer you get a wider layout with a side panel.
+* **Works great on phones.** Bottom tabs, big buttons, and a camera button so you can snap photos of letters and clippings right from your phone. The bottom bars tuck away while you type so they don't jump around with the keyboard. On a computer you get a wider layout with a side panel.
+* **Calendar for every date.** Birthdays and every other date open a little calendar. If you only know the month or the year, tap "Just 1931" or "May 1931", and check "It's a guess" to save it as "About 1931".
+* **Other names.** Married names, maiden names, a name from the old country, a changed name or what everyone called them. Each one can have a date and a note, and searching finds people by any of their names.
+* **Every kind of relationship.** Married, partners, engaged, or had kids together without marrying. A couple can be marked as divorced, separated, annulled, or ended when one of them died, with dates. Parents can be by birth, adopted, step, foster or a guardian, so someone can have both their birth parents and adoptive parents listed.
+* **Not sure where someone fits?** Add them anyway and check "This is a guess". The link shows on the tree as a dashed line with a "?" and you can write why you think so, like "Same farm in the 1930 census, but no birth record yet". Anyone signed in sees labels like "possible great aunt" until someone confirms it.
+* **Places they lived.** Add every home someone had, with the street address if you know it and the years they lived there. Tap "Open in Maps" to see the exact spot (Apple Maps on iPhone, Google Maps everywhere else). No address? Just write the town and a note, like "a ranch outside Solvang".
+* **Profile photos.** Tap anyone's picture to add or change it. Pick a photo from your phone or one already in the archive, then drag and pinch to fit their face in the circle.
+* **Photos of people you don't know yet.** Check "Not sure who is in them" when you upload. They go into a "Needs sorting" pile so anyone in the family can add names when they figure it out. Every photo and paper also has family notes, like "I think the man on the left is Uncle Joe".
+* **Sort a big pile one at a time.** Upload a bunch at once, then tap "Go through them one at a time" (right away or later from the + button). For each one you can link as many people as are in it, add someone new to the tree, make it someone's profile photo, leave a note, or skip it for later.
 * **Uploads.** Take photos with your phone, or drag in scans and photos (JPG, PNG, TIFF, iPhone HEIC photos, PDF, text files, even audio and video). You can drop in up to 200 at once and tag who is in them.
 * **The AI reads everything.** Claude looks at each upload, types out the handwriting, guesses the date and place, and picks out family members it sees mentioned. People it is sure about get linked for you. Anyone else shows up as a suggestion you can link with one click.
 * **It never reads the same thing twice.** Everything the AI reads gets saved to its memory. It only reads new uploads. If the same file gets uploaded again, no copy is added and nothing gets read again. Even if a paper is deleted and uploaded later, it's filled in from memory for free. An editor can still press "Read again" on a paper if the first reading looks wrong.
@@ -95,8 +103,8 @@ If Claude ever declines a request, the site automatically retries it with a back
 
 * Scan at 300 dpi or more, 600 for small photos. A phone photo is fine if the paper is flat and the light is even.
 * If there's writing on the back of a photo, scan the back too. It often has names and dates on it.
-* On a phone, tap the orange **+** button and **Scan or upload papers**. Put the paper flat near a window, fill the screen with it, and hold steady.
-* Upload a batch for one person at a time and put their name in the "Who is in them" box so everything gets tagged right away.
+* On a phone, tap the purple **+** button and **Scan or upload papers**. Put the paper flat near a window, fill the screen with it, and hold steady.
+* If a batch is all one person, put their name in the "Who is in them" box so everything gets tagged right away. If it's a mixed pile, upload it all and use **Sort photos** to go through them one at a time.
 * Leave "Have the AI read them" checked. It fills in titles, dates and transcriptions for you, and you can fix anything it gets wrong.
 
 ## Backups

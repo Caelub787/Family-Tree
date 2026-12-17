@@ -4,8 +4,77 @@ import {
   html, esc, setHTML, $, $$, personPicker, avatar, docCard, showError, renderRichText, icon, tint, isPhone, cap,
 } from '../ui.js';
 import { editPersonModal, addRelativeModal } from '../forms.js';
+import { profilePhotoModal } from '../photo.js';
 
 let chart = null;
+// Links someone marked as a guess: "child|parent" and "a|b" for couples.
+let guesses = { parents: new Set(), spouses: new Set() };
+
+let cardSpacing = 250;
+
+function readGuesses(people) {
+  const parents = new Set();
+  const spouses = new Set();
+  for (const p of people) {
+    for (const parent of p.data.guess_parents || []) parents.add(`${p.id}|${parent}`);
+    for (const other of p.data.guess_spouses || []) spouses.add([p.id, String(other)].sort().join('|'));
+  }
+  guesses = { parents, spouses };
+}
+
+function linkIsGuess(l) {
+  const id = (n) => String(n?.data?.id ?? '');
+  if (l.spouse) return guesses.spouses.has([id(l.source), id(l.target)].sort().join('|'));
+  const child = l.is_ancestry ? l.source : l.target;
+  const parents = [].concat(l.is_ancestry ? l.target : l.source).filter(Boolean);
+  return parents.some((parent) => guesses.parents.has(`${id(child)}|${id(parent)}`));
+}
+
+// Guessed links are drawn dashed with a "?" in the middle.
+function markGuesses(delay = 700) {
+  if (!chart) return;
+  const svg = chart.svg;
+  const links = svg.querySelector('.links_view');
+  if (!links) return;
+  let marks = svg.querySelector('.guess_marks');
+  if (!marks) {
+    marks = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    marks.setAttribute('class', 'guess_marks');
+    links.after(marks);
+  }
+  marks.replaceChildren();
+  window.d3.select(links).selectAll('path.link').each(function mark(l) {
+    const guess = linkIsGuess(l);
+    this.classList.toggle('link-guess', guess);
+    if (!guess || !Array.isArray(l.d)) return;
+    const pts = l.d;
+    let x = (pts[2]?.[0] + pts[3]?.[0]) / 2;
+    let y = pts[2]?.[1];
+    if (l.spouse) {
+      // Put the mark in the gap right next to the guessed partner. With two or more
+      // partners the middle of the line can sit behind someone else's card.
+      const a = pts[0];
+      const b = pts[pts.length - 1];
+      const count = (n) => n?.data?.rels?.spouses?.length || 0;
+      const [leaf, hub] = count(l.target) <= count(l.source) ? [b, a] : [a, b];
+      const half = Math.min(Math.abs(leaf[0] - hub[0]) / 2, cardSpacing / 2);
+      x = leaf[0] - Math.sign(leaf[0] - hub[0]) * half;
+      y = a[1];
+    }
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('class', 'guess-mark');
+    g.setAttribute('transform', `translate(${x}, ${y})`);
+    g.style.animationDelay = `${delay}ms`;
+    g.innerHTML = '<circle r="11"></circle><text dy="4.5" text-anchor="middle">?</text><title>This link is a guess</title>';
+    marks.appendChild(g);
+  });
+}
+
+function updateTree(opts = {}) {
+  chart.updateTree(opts);
+  markGuesses(opts.initial ? 1100 : 650);
+}
 
 function initials(name) {
   return String(name || '?').split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || '?';
@@ -84,6 +153,7 @@ export async function render(app, { query }) {
     return;
   }
 
+  readGuesses(people);
   const ids = new Set(people.map((p) => p.id));
   const wanted = query.get('person') || sessionStorage.getItem('tree-main') || (meId ? String(meId) : '') || String(s.root_person_id || '');
   const mainId = ids.has(wanted) ? wanted : (ids.has(String(s.root_person_id)) ? String(s.root_person_id) : people[0].id);
@@ -107,7 +177,7 @@ export async function render(app, { query }) {
   const phone = isPhone();
   chart = window.f3.createChart('#FamilyChart', people)
     .setTransitionTime(600)
-    .setCardXSpacing(phone ? 225 : 250)
+    .setCardXSpacing(cardSpacing = phone ? 225 : 250)
     .setCardYSpacing(phone ? 125 : 150)
     .setSingleParentEmptyCard(false)
     .setShowSiblingsOfMain(true);
@@ -116,7 +186,7 @@ export async function render(app, { query }) {
     .setOnCardClick((_e, d) => selectPerson(d.data.id, { recenter: true }))
     .setOnHoverPathToMain();
   chart.updateMainId(mainId);
-  chart.updateTree({ initial: true });
+  updateTree({ initial: true });
   // Small trees fit nicely on screen. Bigger ones would get too tiny to read, so start zoomed in on one person.
   if (phone || people.length > 14) centerOnMain(0);
 
@@ -145,7 +215,7 @@ function selectPerson(id, { recenter = true, openPanel = true } = {}) {
   history.replaceState(null, '', `#/?person=${id}`);
   if (recenter && chart) {
     chart.updateMainId(id);
-    chart.updateTree({ tree_position: 'inherit' });
+    updateTree({ tree_position: 'inherit' });
     centerOnMain();
   }
   if (openPanel) showPanel(id);
@@ -155,9 +225,10 @@ function selectPerson(id, { recenter = true, openPanel = true } = {}) {
 async function refreshTree(focusId) {
   const { people } = await api.get('/api/tree');
   if (!chart) return;
+  readGuesses(people);
   chart.updateData(people);
   if (focusId && people.some((p) => p.id === String(focusId))) chart.updateMainId(String(focusId));
-  chart.updateTree({ tree_position: 'inherit' });
+  updateTree({ tree_position: 'inherit' });
   centerOnMain();
 }
 
@@ -182,6 +253,7 @@ async function showPanel(id) {
         <button class="mini-rel" data-person="${r.id}">${avatar(r, 'sm')}
           <span class="row-text"><span class="row-title">${r.display_name}</span>
           <span class="row-sub">${r.relationship === 'you' ? 'You' : [cap(r.relationship), r.life_span].filter(Boolean).join(' · ')}</span></span>
+          ${r.guess ? html`<span class="row-end"><span class="pill pill-guess" title="${r.guess_note || 'This link is a guess'}">?</span></span>` : ''}
         </button>`)}</div></div>`
     : '');
   const docs = detail.documents;
@@ -194,7 +266,9 @@ async function showPanel(id) {
     <div class="sheet-handle"></div>
     <button class="icon-btn panel-close" aria-label="Close">${icon('x')}</button>
     <div class="panel-head">
-      ${avatar(p, 'lg')}
+      ${detail.can_edit
+        ? html`<button type="button" class="hero-photo small" data-act="photo" aria-label="${p.photo_url ? 'Change' : 'Add'} their photo">${avatar(p, 'lg')}<span class="cam-badge">${icon('camera')}</span></button>`
+        : avatar(p, 'lg')}
       <div>
         <h2>${p.full_name}</h2>
         <div class="muted">${p.life_span}</div>
@@ -235,6 +309,10 @@ async function showPanel(id) {
   });
   const edit = $('[data-act=edit]', panel);
   if (edit) edit.onclick = () => editPersonModal(p, { onSaved: () => { refreshTree(p.id); showPanel(p.id); } });
+  const photoBtn = $('[data-act=photo]', panel);
+  if (photoBtn) {
+    photoBtn.onclick = () => profilePhotoModal(p, { docs: detail.documents, onSaved: () => { refreshTree(p.id); showPanel(p.id); } });
+  }
   const addRel = $('[data-act=relative]', panel);
   if (addRel) addRel.onclick = () => addRelativeModal(detail, { onSaved: () => { refreshTree(p.id); showPanel(p.id); } });
 }

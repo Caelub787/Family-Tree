@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import Database from 'better-sqlite3';
-import { DATA_DIR, UPLOAD_DIR, THUMB_DIR, DB_PATH } from './config.js';
+import { DATA_DIR, UPLOAD_DIR, THUMB_DIR, DB_PATH, AVATAR_DIR } from './config.js';
 
-for (const dir of [DATA_DIR, UPLOAD_DIR, THUMB_DIR]) fs.mkdirSync(dir, { recursive: true });
+for (const dir of [DATA_DIR, UPLOAD_DIR, THUMB_DIR, AVATAR_DIR]) fs.mkdirSync(dir, { recursive: true });
 
 export const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
@@ -195,6 +195,40 @@ const migrations = [
     read_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_reused_at TEXT
   );
+  `,
+
+  // 4: name changes, more kinds of relationships, profile photos,
+  // photos where nobody knows who is in them yet, and family notes on papers.
+  `
+  ALTER TABLE people ADD COLUMN other_names TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE people ADD COLUMN avatar_file TEXT NOT NULL DEFAULT '';
+
+  ALTER TABLE partnerships ADD COLUMN end_reason TEXT NOT NULL DEFAULT '';
+  UPDATE partnerships SET kind = 'married', end_reason = 'divorced' WHERE kind = 'divorced';
+
+  ALTER TABLE parent_child ADD COLUMN kind TEXT NOT NULL DEFAULT 'birth';
+
+  ALTER TABLE documents ADD COLUMN needs_names INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE document_notes (
+    id INTEGER PRIMARY KEY,
+    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    author TEXT NOT NULL DEFAULT '',
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX document_notes_doc ON document_notes(document_id);
+  `,
+
+  // 5: links between people can be a guess, with a note saying why, and
+  // people get a list of the places they lived.
+  `
+  ALTER TABLE people ADD COLUMN residences TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE parent_child ADD COLUMN guess INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE parent_child ADD COLUMN guess_note TEXT NOT NULL DEFAULT '';
+  ALTER TABLE partnerships ADD COLUMN guess INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE partnerships ADD COLUMN guess_note TEXT NOT NULL DEFAULT '';
   `,
 ];
 

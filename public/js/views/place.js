@@ -5,6 +5,7 @@ import { loadSettings, me } from '../app.js';
 import {
   html, setHTML, $, $$, avatar, showError, toast, busy, personPicker, getPeopleList, invalidatePeople, icon, raw, confirmDialog,
 } from '../ui.js';
+import { dateField } from '../datefield.js';
 
 const RELS = [
   { key: 'parent', label: 'My mom or dad', steps: ['child'], who: [] },
@@ -118,7 +119,7 @@ export async function render(app) {
         ${[['M', 'Male'], ['F', 'Female'], ['U', 'Not sure']].map(([v, l]) => html`<label><input type="radio" name="sex-${i}" data-field="sex" value="${v}" ${p.sex === v ? 'checked' : ''}><span>${l}</span></label>`)}
       </div></fieldset>
       <div class="grid-2">
-        <label>Birth date <span class="hint" style="display:inline">(if you know it)</span><input data-field="birth_date" value="${p.birth_date}" placeholder="12 May 1961 or about 1960"></label>
+        <div class="field"><span class="field-label">Birthday <span class="hint-inline">if you know it</span></span>${dateField('', p.birth_date, { field: 'birth_date', placeholder: 'Pick a birthday' })}</div>
         ${isMe ? html`<label>Birth place<input data-field="birth_place" value="${p.birth_place || ''}" placeholder="Town, state or country"></label>` : ''}
       </div>
       ${!isMe ? html`<label class="check"><input type="checkbox" data-field="living" ${p.living ? 'checked' : ''}><span>Still living</span></label>` : ''}

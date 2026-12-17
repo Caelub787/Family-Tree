@@ -58,11 +58,19 @@ function personLine(p, seesPrivate) {
   if (s.details_hidden) return `#${p.id} ${s.display_name} (living, details private)`;
   const bits = [`#${p.id} ${fullName(p)}`];
   if (p.nickname) bits.push(`called "${p.nickname}"`);
+  const others = s.other_names || [];
+  if (others.length) bits.push(`also known as ${others.map((n) => `${n.name}${n.type !== 'other' ? ` (${n.type} name)` : ''}`).join(', ')}`);
   if (p.sex !== 'U') bits.push(p.sex === 'M' ? 'male' : 'female');
   if (p.birth_date || p.birth_place) bits.push(`born ${[p.birth_date, p.birth_place].filter(Boolean).join(', ')}`);
   if (p.death_date || p.death_place) bits.push(`died ${[p.death_date, p.death_place].filter(Boolean).join(', ')}`);
   if (p.living) bits.push('living');
   if (p.occupation) bits.push(`occupation: ${p.occupation}`);
+  const homes = s.residences || [];
+  if (homes.length) {
+    const when = (r) => (r.from && r.to ? ` (${r.from} to ${r.to})` : r.from ? ` (from ${r.from})` : r.to ? ` (until ${r.to})` : '');
+    const where = (r) => [r.address, r.place].filter(Boolean).join(', ') || 'somewhere';
+    bits.push(`lived ${homes.map((r) => `at ${where(r)}${when(r)}${r.note ? ` [${r.note}]` : ''}`).join(', ')}`);
+  }
   return bits.join('; ');
 }
 
@@ -258,6 +266,8 @@ async function readDocumentNow(docId, hash, ctx, { autoLink, force = false }) {
   const known = [];
   if (doc.title && doc.title !== titleFromFileName(doc.original_name)) known.push(`Title given by the family: ${doc.title}`);
   if (doc.description) known.push(`Notes from the family: ${doc.description}`);
+  const famNotes = db.prepare('SELECT text FROM document_notes WHERE document_id = ? ORDER BY id').all(docId).map((n) => n.text);
+  if (famNotes.length) known.push(`More notes from the family:\n${famNotes.map((t) => `- ${t}`).join('\n')}`);
   if (doc.date_text) known.push(`Date noted by the family: ${doc.date_text}`);
   const tagged = docPeople(docId, true);
   if (tagged.length) known.push(`The family already linked these people to it: ${tagged.map((p) => `#${p.id} ${p.name}`).join(', ')}`);
@@ -437,6 +447,8 @@ function archiveTools({ seesPrivate, ctx }) {
         doc.place && `Place: ${doc.place}`,
         people && `Linked people: ${people}`,
         doc.description && `Family notes: ${doc.description}`,
+        ...db.prepare('SELECT author, text FROM document_notes WHERE document_id = ? ORDER BY id').all(doc.id)
+          .map((n) => `Note from ${n.author || 'family'}: ${n.text}`),
         doc.ai_summary && `Summary: ${doc.ai_summary}`,
         facts.length && `Facts: ${facts.join(' | ')}`,
         doc.transcription ? `Transcription:\n${doc.transcription.slice(0, 60000)}` : 'No transcription yet.',

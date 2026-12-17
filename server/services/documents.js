@@ -18,14 +18,14 @@ export const DOC_TYPES = {
   other: 'Other',
 };
 
-export const DOC_FIELDS = ['title', 'description', 'doc_type', 'date_text', 'place', 'is_private', 'transcription'];
+export const DOC_FIELDS = ['title', 'description', 'doc_type', 'date_text', 'place', 'is_private', 'transcription', 'needs_names'];
 
 export function cleanDocInput(body = {}) {
   const out = {};
   for (const key of DOC_FIELDS) {
     if (!(key in body)) continue;
     let v = body[key];
-    if (key === 'is_private') v = v === true || v === 1 || v === '1' || v === 'true' || v === 'on' ? 1 : 0;
+    if (key === 'is_private' || key === 'needs_names') v = v === true || v === 1 || v === '1' || v === 'true' || v === 'on' ? 1 : 0;
     else if (key === 'doc_type') v = DOC_TYPES[v] ? v : 'other';
     else v = String(v ?? '').trim().slice(0, key === 'transcription' || key === 'description' ? 200000 : 500);
     out[key] = v;
@@ -61,6 +61,7 @@ export function shapeDoc(d, { isEditor = false, withPeople = false, full = false
     is_private: !!d.is_private,
     ai_status: d.ai_status,
     ai_summary: d.ai_summary,
+    needs_names: !!d.needs_names,
     has_text: !!(d.transcription || d.ai_summary),
     created_at: d.created_at,
     thumb_url: d.has_thumb ? `/files/${d.id}/thumb` : null,
@@ -87,16 +88,20 @@ export function ftsQuery(q) {
   return words.slice(0, 12).map((w) => `"${w.replace(/"/g, '')}"*`).join(' ');
 }
 
-export function listDocuments({ q, type, personId, isEditor, limit = 60, offset = 0, sort = 'date', aiStatus } = {}) {
+export function listDocuments({ q, type, personId, isEditor, limit = 60, offset = 0, sort = 'date', aiStatus, unsorted = false } = {}) {
   const where = [];
   const params = [];
+  const fromParams = [];
   let from = 'documents d';
   const match = ftsQuery(q);
   if (match) {
-    from = 'documents_fts f JOIN documents d ON d.id = f.rowid';
-    where.push('documents_fts MATCH ?');
-    params.push(match);
+    // Search the words in the paper itself, and the notes family added to it.
+    from = 'documents d LEFT JOIN (SELECT rowid AS rid, rank FROM documents_fts WHERE documents_fts MATCH ?) f ON f.rid = d.id';
+    fromParams.push(match);
+    where.push("(f.rid IS NOT NULL OR d.id IN (SELECT document_id FROM document_notes WHERE text LIKE ? ESCAPE '\\'))");
+    params.push(`%${String(q).trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
   }
+  if (unsorted) where.push('(d.needs_names = 1 OR NOT EXISTS (SELECT 1 FROM document_people dp WHERE dp.document_id = d.id))');
   if (!isEditor) where.push('d.is_private = 0');
   if (type && DOC_TYPES[type]) {
     where.push('d.doc_type = ?');
@@ -116,11 +121,20 @@ export function listDocuments({ q, type, personId, isEditor, limit = 60, offset 
   let order = 'COALESCE(d.year, 99999), d.date_text, d.id';
   if (sort === 'newest') order = 'd.id DESC';
   if (sort === 'title') order = 'd.title COLLATE NOCASE, d.id';
-  if (match && sort === 'relevance') order = 'rank';
-  const total = db.prepare(`SELECT COUNT(*) AS n FROM ${from} ${whereSql}`).get(...params).n;
+  if (match && sort === 'relevance') order = 'COALESCE(f.rank, 0), d.id';
+  if (sort === 'oldest_added') order = 'd.id';
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM ${from} ${whereSql}`).get(...fromParams, ...params).n;
   const rows = db.prepare(`SELECT d.* FROM ${from} ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`)
-    .all(...params, Math.min(Number(limit) || 60, 500), Number(offset) || 0);
+    .all(...fromParams, ...params, Math.min(Number(limit) || 60, 500), Number(offset) || 0);
   return { total, items: rows.map((d) => shapeDoc(d, { isEditor, withPeople: true })) };
+}
+
+export function docNotes(docId, req) {
+  return db.prepare('SELECT id, user_id, author, text, created_at FROM document_notes WHERE document_id = ? ORDER BY id').all(docId)
+    .map((n) => ({
+      id: n.id, author: n.author || 'Family', text: n.text, created_at: n.created_at,
+      can_delete: !!req && (req.isEditor || (req.user && n.user_id === req.user.id)),
+    }));
 }
 
 export function getDocument(id) {

@@ -1,12 +1,152 @@
 import { api } from './api.js';
-import { html, $, openModal, formData, busy, showError, toast, personPicker, invalidatePeople } from './ui.js';
+import { html, $, $$, openModal, formData, busy, showError, toast, personPicker, invalidatePeople, icon } from './ui.js';
+import { dateField } from './datefield.js';
 
-const DATE_HINT = 'e.g. 12 March 1901 or about 1890';
+// Other names someone went by. Same list as the server.
+export const NAME_TYPES = {
+  married: 'Married name',
+  birth: 'Birth name',
+  changed: 'Changed name',
+  immigration: 'Name before coming over',
+  nickname: 'Nickname',
+  aka: 'Also known as',
+  religious: 'Religious name',
+  other: 'Other name',
+};
+
+export const PARTNER_KINDS = {
+  married: 'Married',
+  partner: 'Together, not married',
+  coparents: 'Had kids together, not a couple',
+  engaged: 'Engaged',
+  unknown: 'Not sure',
+};
+
+const END_CHOICES = {
+  '': 'No',
+  divorced: 'Divorced',
+  separated: 'Separated',
+  death: 'One of them died',
+  annulled: 'Annulled',
+  ended: 'Ended, not sure how',
+};
+
+const LINK_KINDS = {
+  birth: 'By birth',
+  adopted: 'Adopted',
+  step: 'Step',
+  foster: 'Foster',
+  guardian: 'Guardian',
+};
+
+// What a parent is called on their child's page, and the other way round.
+export const PARENT_WORD = { adopted: 'Adoptive parent', step: 'Stepparent', foster: 'Foster parent', guardian: 'Guardian' };
+export const CHILD_WORD = { adopted: 'Adopted', step: 'Stepchild', foster: 'Foster child', guardian: 'In their care' };
+
+const PERSON_KEYS = ['first_name', 'middle_name', 'last_name', 'maiden_name', 'nickname', 'sex', 'birth_date', 'birth_place',
+  'death_date', 'death_place', 'burial_place', 'occupation', 'living', 'bio', 'other_names', 'residences'];
+
+function seg(name, options, current) {
+  return html`<div class="seg seg-wrap">${Object.entries(options).map(([v, l]) => html`
+    <label><input type="radio" name="${name}" value="${v}" ${v === current ? 'checked' : ''}><span>${l}</span></label>`)}</div>`;
+}
+
+// A labelled calendar box. Not inside a <label>, so tapping the words doesn't
+// open and close the calendar by accident.
+export function dateBox(label, name, value, { placeholder = 'Pick a date', field = null, labelAttr = '' } = {}) {
+  return html`<div class="field"><span class="field-label" ${labelAttr ? `data-${labelAttr}` : ''}>${label}</span>${dateField(name, value, { placeholder, field })}</div>`;
+}
+
+/* ---------- Lists inside a form: other names and places lived ---------- */
+
+function nameRow(n = {}) {
+  const type = n.type || 'married';
+  return html`<div class="list-row" data-row>
+    <div class="grid-2">
+      <label>Kind of name<select data-f="type">${Object.entries(NAME_TYPES).map(([v, l]) => html`<option value="${v}" ${v === type ? 'selected' : ''}>${l}</option>`)}</select></label>
+      <label>Name<input data-f="name" value="${n.name || ''}" placeholder="The full name they went by" autocomplete="off"></label>
+    </div>
+    <div class="grid-2">
+      ${dateBox('Since when', '', n.date, { field: 'date', placeholder: 'If you know it' })}
+      <label>Note<input data-f="note" value="${n.note || ''}" placeholder="Like: took his name when they married"></label>
+    </div>
+    <button type="button" class="link-btn danger" data-remove-row>${icon('trash')} Remove this name</button>
+  </div>`;
+}
+
+export function homeRow(h = {}) {
+  return html`<div class="list-row" data-row>
+    <label>Town or area<input data-f="place" value="${h.place || ''}" placeholder="Solvang, California" autocomplete="off"></label>
+    <label>Street address <span class="hint-inline">if you know it</span><input data-f="address" value="${h.address || ''}" placeholder="123 Main Street" autocomplete="off"></label>
+    <div class="grid-2">
+      ${dateBox('Moved in', '', h.from, { field: 'from', placeholder: 'When they got there' })}
+      ${dateBox('Moved out', '', h.to, { field: 'to', placeholder: 'When they left' })}
+    </div>
+    <label>About this place<textarea data-f="note" rows="2" placeholder="Like: lived on a ranch outside town with her grandparents">${h.note || ''}</textarea></label>
+    <button type="button" class="link-btn danger" data-remove-row>${icon('trash')} Remove this place</button>
+  </div>`;
+}
+
+const LISTS = {
+  other_names: { row: nameRow, add: 'Add a name' },
+  residences: { row: homeRow, add: 'Add a place' },
+};
+
+function listEditor(key, items = []) {
+  return html`<div class="list-editor" data-list="${key}">
+    <input type="hidden" name="${key}" value="${JSON.stringify(items)}">
+    <div class="list-rows">${items.map((x) => LISTS[key].row(x))}</div>
+    <button type="button" class="btn btn-small btn-soft" data-add-row>${icon('plus')} ${LISTS[key].add}</button>
+  </div>`;
+}
+
+function readRows(editor) {
+  return $$('[data-row]', editor).map((row) => {
+    const item = {};
+    $$('[data-f]', row).forEach((el) => {
+      item[el.dataset.f] = el.value.trim();
+    });
+    $$('input[data-field]', row).forEach((el) => {
+      item[el.dataset.field] = el.value.trim();
+    });
+    return item;
+  });
+}
+
+export function wireLists(form) {
+  $$('[data-list]', form).forEach((editor) => {
+    const key = editor.dataset.list;
+    const hidden = $(`input[name="${key}"]`, editor);
+    const save = () => {
+      hidden.value = JSON.stringify(readRows(editor));
+    };
+    editor.addEventListener('input', save);
+    editor.addEventListener('change', save);
+    editor.addEventListener('click', (e) => {
+      if (e.target.closest('[data-add-row]')) {
+        $('.list-rows', editor).insertAdjacentHTML('beforeend', String(LISTS[key].row({})));
+        const rows = $$('[data-row]', editor);
+        rows[rows.length - 1].querySelector('input[data-f], select[data-f]')?.focus({ preventScroll: true });
+        rows[rows.length - 1].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        save();
+      }
+      const remove = e.target.closest('[data-remove-row]');
+      if (remove) {
+        remove.closest('[data-row]').remove();
+        save();
+      }
+    });
+  });
+}
+
+/* ---------- The person form ---------- */
 
 // Shared person form. Only the common boxes show at first, the rest sit under "More details".
 export function personFields(p = {}, { lockLiving = false } = {}) {
   const sex = p.sex || 'U';
-  const extra = p.middle_name || p.maiden_name || p.nickname || p.burial_place || p.occupation || p.bio;
+  const names = p.other_names || [];
+  const homes = p.residences || [];
+  const extra = p.middle_name || p.maiden_name || p.nickname || p.burial_place || p.occupation || p.bio || names.length || homes.length;
   return html`
     <div class="grid-2">
       <label>First name<input name="first_name" value="${p.first_name || ''}" autocomplete="off"></label>
@@ -18,13 +158,13 @@ export function personFields(p = {}, { lockLiving = false } = {}) {
       <label><input type="radio" name="sex" value="U" ${sex === 'U' ? 'checked' : ''}><span>Not sure</span></label>
     </div></fieldset>
     <div class="grid-2">
-      <label>Birth date<input name="birth_date" value="${p.birth_date || ''}" placeholder="${DATE_HINT}"></label>
+      ${dateBox('Birthday', 'birth_date', p.birth_date, { placeholder: 'Pick their birthday' })}
       <label>Birth place<input name="birth_place" value="${p.birth_place || ''}" placeholder="Town, state or country"></label>
     </div>
     ${lockLiving ? '' : html`<label class="check"><input type="checkbox" name="living" ${p.living ? 'checked' : ''}><span>Still living
       <span class="hint">Their dates, places and story are only shown to signed in family.</span></span></label>
     <div class="grid-2 death-fields">
-      <label>Death date<input name="death_date" value="${p.death_date || ''}" placeholder="${DATE_HINT}"></label>
+      ${dateBox('Death date', 'death_date', p.death_date)}
       <label>Death place<input name="death_place" value="${p.death_place || ''}"></label>
     </div>`}
     <details class="more" ${extra ? 'open' : ''}><summary>More details</summary>
@@ -37,7 +177,17 @@ export function personFields(p = {}, { lockLiving = false } = {}) {
         ${lockLiving ? '' : html`<label>Buried at<input name="burial_place" value="${p.burial_place || ''}" placeholder="Cemetery and town"></label>`}
         <label>Work<input name="occupation" value="${p.occupation || ''}" placeholder="Farmer, nurse, teacher..."></label>
       </div>
-      <label>Life story and notes<textarea name="bio" rows="4" placeholder="Stories, memories, where they lived, what they were like...">${p.bio || ''}</textarea></label>
+      <div class="list-block">
+        <div class="list-head"><strong>Other names and name changes</strong>
+          <span class="hint">Married names, a name from the old country, a changed name, what everyone called them...</span></div>
+        ${listEditor('other_names', names)}
+      </div>
+      <div class="list-block">
+        <div class="list-head"><strong>Places they lived</strong>
+          <span class="hint">Add the street address if you know it. If not, just the town and a few words about it is great.</span></div>
+        ${listEditor('residences', homes)}
+      </div>
+      <label>Life story and notes<textarea name="bio" rows="4" placeholder="Stories, memories, what they were like...">${p.bio || ''}</textarea></label>
     </details>`;
 }
 
@@ -48,6 +198,17 @@ export function wireLiving(form) {
   const sync = () => death.classList.toggle('dim', box.checked);
   box.addEventListener('change', sync);
   sync();
+}
+
+export function wirePersonFields(form) {
+  wireLiving(form);
+  wireLists(form);
+}
+
+function personOnly(data) {
+  const out = {};
+  for (const k of PERSON_KEYS) if (k in data) out[k] = data[k];
+  return out;
 }
 
 export function editPersonModal(person, { onSaved } = {}) {
@@ -61,14 +222,14 @@ export function editPersonModal(person, { onSaved } = {}) {
       </div></form>`,
     onMount(el, close) {
       const form = $('form', el);
-      wireLiving(form);
+      wirePersonFields(form);
       $('[data-cancel]', el).onclick = close;
       form.onsubmit = async (e) => {
         e.preventDefault();
         const btn = $('button[type=submit]', form);
         busy(btn, true, 'Saving...');
         try {
-          const data = formData(form);
+          const data = personOnly(formData(form));
           let id = person?.id;
           if (person) await api.put(`/api/people/${person.id}`, data);
           else id = (await api.post('/api/people', data)).id;
@@ -85,6 +246,108 @@ export function editPersonModal(person, { onSaved } = {}) {
   });
 }
 
+// Add or change one place someone lived. index is null for a new one.
+export function residenceModal(person, index = null, { onSaved } = {}) {
+  const list = [...(person.residences || [])];
+  const current = index == null ? {} : list[index] || {};
+  openModal({
+    title: index == null ? `A place ${person.display_name} lived` : 'Change this place',
+    body: html`<form class="form"><div class="one-home">${homeRow(current)}</div>
+      <div class="form-actions">
+        <button type="button" class="btn" data-cancel>Cancel</button>
+        <button class="btn btn-primary" type="submit">Save</button>
+      </div></form>`,
+    onMount(el, close) {
+      const form = $('form', el);
+      const removeBtn = $('[data-remove-row]', form);
+      if (index == null) removeBtn.remove();
+      $('[data-cancel]', el).onclick = close;
+      const save = async (next, message) => {
+        try {
+          await api.put(`/api/people/${person.id}`, { residences: next });
+          close();
+          toast(message, 'success');
+          onSaved?.();
+        } catch (err) {
+          showError(err);
+        }
+      };
+      if (index != null) {
+        removeBtn.onclick = () => save(list.filter((_, i) => i !== index), 'Place removed.');
+      }
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const [home] = readRows(form);
+        if (!home.place && !home.address && !home.note) return showError(new Error('Add a town, an address or a few words about the place.'));
+        if (index == null) list.push(home);
+        else list[index] = home;
+        busy($('button[type=submit]', form), true, 'Saving...');
+        await save(list, 'Saved.');
+      };
+    },
+  });
+}
+
+/* ---------- How two people are linked ---------- */
+
+export function guessFields(g = {}) {
+  return html`<div class="guess-box">
+    <label class="check"><input type="checkbox" name="guess" ${g.guess ? 'checked' : ''}><span>${icon('question')} This is a guess
+      <span class="hint">Not sure this is where they fit? It shows with a "?" on the tree until someone knows for sure.</span></span></label>
+    <label class="guess-note" ${g.guess ? '' : 'hidden'}>Why do you think so?
+      <textarea name="guess_note" rows="3" placeholder="This is why I think they go here, but I'm not sure because...">${g.guess_note || ''}</textarea></label>
+  </div>`;
+}
+
+function wireGuess(form) {
+  const box = $('input[name=guess]', form);
+  const note = $('.guess-note', form);
+  if (!box || !note) return;
+  box.addEventListener('change', () => {
+    note.hidden = !box.checked;
+    if (box.checked) $('textarea', note).focus({ preventScroll: true });
+  });
+}
+
+const START_LABEL = { married: 'Wedding date', partner: 'When they got together', engaged: 'When they got engaged', unknown: 'Date' };
+const PLACE_LABEL = { married: 'Where they married', partner: 'Where', engaged: 'Where', unknown: 'Where' };
+
+export function partnershipFields(pt = {}) {
+  const kind = pt.kind || 'married';
+  return html`<div class="pt-fields">
+    <fieldset><legend>How were they together?</legend>${seg('kind', PARTNER_KINDS, kind)}</fieldset>
+    <div class="grid-2 pt-start">
+      ${dateBox(START_LABEL[kind] || 'Date', 'start_date', pt.union_date || pt.start_date, { labelAttr: 'start-label' })}
+      <label><span data-place-label>${PLACE_LABEL[kind] || 'Where'}</span><input name="start_place" value="${pt.union_place || pt.start_place || ''}" placeholder="Town or church"></label>
+    </div>
+    <fieldset><legend>Did it end?</legend>${seg('end_reason', END_CHOICES, pt.union_end_reason || pt.end_reason || '')}</fieldset>
+    <div class="pt-end">${dateBox('When it ended', 'end_date', pt.union_end || pt.end_date, { labelAttr: 'end-label' })}</div>
+    <label>Notes about them as a couple<textarea name="notes" rows="2" placeholder="Anything worth knowing">${pt.union_notes || pt.notes || ''}</textarea></label>
+  </div>`;
+}
+
+function wirePartnership(form) {
+  const box = $('.pt-fields', form);
+  if (!box) return;
+  const sync = () => {
+    const kind = form.elements.kind?.value || 'married';
+    const end = form.elements.end_reason?.value || '';
+    $('.pt-start', box).hidden = kind === 'coparents';
+    $('[data-start-label]', box).textContent = START_LABEL[kind] || 'Date';
+    $('[data-place-label]', box).textContent = PLACE_LABEL[kind] || 'Where';
+    $('.pt-end', box).hidden = !end;
+    $('[data-end-label]', box).textContent = end === 'death' ? 'When they died' : end === 'divorced' ? 'When they divorced' : 'When it ended';
+  };
+  box.addEventListener('change', sync);
+  sync();
+}
+
+function partnershipData(data) {
+  const out = {};
+  for (const k of ['kind', 'start_date', 'start_place', 'end_reason', 'end_date', 'notes']) if (k in data) out[k] = data[k];
+  return out;
+}
+
 const RELATIONS = {
   parent: 'Parent',
   child: 'Child',
@@ -95,15 +358,14 @@ const RELATIONS = {
 // detail is the response of GET /api/people/:id
 export function addRelativeModal(detail, { onSaved, relation: initialRelation = 'child' } = {}) {
   const p = detail.person;
-  const canSibling = detail.parents.length > 0;
+  const canSibling = detail.parents.some((x) => !x.link_kind || x.link_kind === 'birth' || x.link_kind === 'adopted');
   openModal({
     title: `Add a relative of ${p.display_name}`,
     wide: true,
     body: html`<form class="form">
-      <fieldset><legend>This person is ${p.display_name}'s...</legend><div class="seg">
+      <fieldset><legend>This person is ${p.display_name}'s...</legend><div class="seg seg-wrap">
         ${Object.entries(RELATIONS).map(([k, label]) => html`
-          <label title="${k === 'sibling' && !canSibling ? 'Add a parent first, then brothers and sisters can be added' : ''}">
-            <input type="radio" name="relation" value="${k}" ${k === initialRelation ? 'checked' : ''} ${k === 'sibling' && !canSibling ? 'disabled' : ''}><span>${label}</span></label>`)}
+          <label><input type="radio" name="relation" value="${k}" ${k === initialRelation ? 'checked' : ''} ${k === 'sibling' && !canSibling ? 'disabled' : ''}><span>${label}</span></label>`)}
       </div>${!canSibling ? html`<span class="hint">To add a brother or sister, add a parent first.</span>` : ''}</fieldset>
       <div class="other-parent" hidden>
         <label>Other parent
@@ -118,18 +380,28 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
       </div></fieldset>
       <div class="mode-existing" hidden><label>Find them<div class="existing-picker"></div></label></div>
       <div class="mode-new">${personFields({ last_name: p.last_name })}</div>
+      <div class="form-section">
+        <h3 class="form-section-title">How they're connected</h3>
+        <div class="link-kind"><fieldset><legend>Parent and child by...</legend>${seg('link_kind', LINK_KINDS, 'birth')}</fieldset></div>
+        <div class="rel-spouse" hidden>${partnershipFields({})}</div>
+        ${guessFields()}
+      </div>
       <div class="form-actions">
         <button type="button" class="btn" data-cancel>Cancel</button>
         <button class="btn btn-primary" type="submit">Add</button>
       </div></form>`,
     onMount(el, close) {
       const form = $('form', el);
-      wireLiving(form);
+      wirePersonFields(form);
+      wirePartnership(form);
+      wireGuess(form);
       $('[data-cancel]', el).onclick = close;
       const picker = personPicker($('.existing-picker', el), { exclude: [p.id] });
       const sync = () => {
         const rel = form.elements.relation.value;
         $('.other-parent', form).hidden = !(rel === 'child' && detail.partners.length);
+        $('.link-kind', form).hidden = rel === 'spouse' || rel === 'sibling';
+        $('.rel-spouse', form).hidden = rel !== 'spouse';
         const existing = form.elements.mode.value === 'existing';
         $('.mode-existing', form).hidden = !existing;
         $('.mode-new', form).hidden = existing;
@@ -137,36 +409,31 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
         if (rel === 'spouse' && last.value === p.last_name) last.value = '';
         if (rel !== 'spouse' && !last.value) last.value = p.last_name || '';
       };
-      form.addEventListener('change', sync);
+      form.addEventListener('change', (e) => {
+        if (e.target.name === 'relation' || e.target.name === 'mode') sync();
+      });
       sync();
       form.onsubmit = async (e) => {
         e.preventDefault();
         const btn = $('button[type=submit]', form);
         const data = formData(form);
-        let relation = data.relation;
-        let anchor = p.id;
-        let otherParent = relation === 'child' ? data.other_parent_id : '';
-        if (relation === 'sibling') {
-          relation = 'child';
-          anchor = detail.parents[0].id;
-          otherParent = detail.parents[1]?.id || '';
-        }
+        const relation = data.relation;
+        const link = { relation, guess: !!data.guess, guess_note: data.guess ? data.guess_note : '' };
+        if (relation === 'parent' || relation === 'child') link.link_kind = data.link_kind;
+        if (relation === 'child' && data.other_parent_id) link.other_parent_id = data.other_parent_id;
+        if (relation === 'spouse') Object.assign(link, partnershipData(data));
         busy(btn, true, 'Saving...');
         try {
           if (data.mode === 'existing') {
             const other = picker.getIds()[0];
             if (!other) throw new Error('Please choose a person from the list.');
-            await api.post(`/api/people/${anchor}/relations`, { relation, other_id: other, other_parent_id: otherParent || undefined });
+            await api.post(`/api/people/${p.id}/relations`, { ...link, other_id: other });
           } else {
-            const fields = { ...data };
-            delete fields.mode;
-            delete fields.relation;
-            delete fields.other_parent_id;
-            await api.post('/api/people', { ...fields, relation, relative_id: anchor, other_parent_id: otherParent || undefined });
+            await api.post('/api/people', { ...personOnly(data), ...link, relative_id: p.id });
           }
           invalidatePeople();
           close();
-          toast('Relative added.', 'success');
+          toast(link.guess ? 'Added as a guess. It shows with a "?" on the tree.' : 'Relative added.', 'success');
           onSaved?.();
         } catch (err) {
           showError(err);
@@ -179,30 +446,63 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
 
 export function editPartnershipModal(partner, { onSaved } = {}) {
   openModal({
-    title: `Marriage or partnership with ${partner.display_name}`,
+    title: `Together with ${partner.display_name}`,
     body: html`<form class="form">
-      <label>Type
-        <select name="kind">
-          ${[['married', 'Married'], ['partner', 'Partners'], ['divorced', 'Divorced'], ['engaged', 'Engaged']]
-            .map(([v, l]) => html`<option value="${v}" ${partner.kind === v ? 'selected' : ''}>${l}</option>`)}
-        </select></label>
-      <div class="grid-2">
-        <label>Date<input name="start_date" value="${partner.union_date || ''}" placeholder="${DATE_HINT}"></label>
-        <label>Place<input name="start_place" value="${partner.union_place || ''}"></label>
-      </div>
-      <label>Ended (divorce or death)<input name="end_date" value="${partner.union_end || ''}"></label>
+      ${partnershipFields(partner)}
+      ${guessFields({ guess: partner.guess, guess_note: partner.guess_note })}
       <div class="form-actions">
         <button type="button" class="btn" data-cancel>Cancel</button>
         <button class="btn btn-primary" type="submit">Save</button>
       </div></form>`,
     onMount(el, close) {
       const form = $('form', el);
+      wirePartnership(form);
+      wireGuess(form);
       $('[data-cancel]', el).onclick = close;
       form.onsubmit = async (e) => {
         e.preventDefault();
+        const data = formData(form);
         try {
-          await api.put(`/api/partnerships/${partner.partnership_id}`, formData(form));
+          await api.put(`/api/partnerships/${partner.partnership_id}`, {
+            ...partnershipData(data), guess: !!data.guess, guess_note: data.guess ? data.guess_note : '',
+          });
           close();
+          toast('Saved.', 'success');
+          onSaved?.();
+        } catch (err) {
+          showError(err);
+        }
+      };
+    },
+  });
+}
+
+// link: { parent, child } people (with display_name), kind, guess, guess_note
+export function editParentLinkModal(link, { onSaved } = {}) {
+  const { parent, child } = link;
+  openModal({
+    title: 'How they are related',
+    body: html`<form class="form">
+      <p><strong>${parent.display_name}</strong> is <strong>${child.display_name}</strong>'s parent...</p>
+      <fieldset><legend>Parent and child by...</legend>${seg('link_kind', LINK_KINDS, link.kind || 'birth')}</fieldset>
+      ${guessFields(link)}
+      <div class="form-actions">
+        <button type="button" class="btn" data-cancel>Cancel</button>
+        <button class="btn btn-primary" type="submit">Save</button>
+      </div></form>`,
+    onMount(el, close) {
+      const form = $('form', el);
+      wireGuess(form);
+      $('[data-cancel]', el).onclick = close;
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const data = formData(form);
+        try {
+          await api.put('/api/parent-links', {
+            parent_id: parent.id, child_id: child.id, kind: data.link_kind, guess: !!data.guess, guess_note: data.guess ? data.guess_note : '',
+          });
+          close();
+          toast('Saved.', 'success');
           onSaved?.();
         } catch (err) {
           showError(err);

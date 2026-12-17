@@ -48,7 +48,7 @@ export function connectNew(personId, relation, newId, { otherParentId, userId } 
       addParent(newId, otherParentId);
     }
   } else if (relation === 'parent') {
-    const count = db.prepare('SELECT COUNT(*) AS n FROM parent_child WHERE child_id = ?').get(personId).n;
+    const count = db.prepare("SELECT COUNT(*) AS n FROM parent_child WHERE child_id = ? AND kind = 'birth'").get(personId).n;
     if (count >= 2) {
       throw httpError(400, `${displayName(person)} already has two parents on the tree. Pick one of them instead of adding someone new.`);
     }

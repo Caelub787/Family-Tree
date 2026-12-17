@@ -4,7 +4,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import yazl from 'yazl';
 import { db, getSetting, setSetting } from '../db.js';
-import { DATA_DIR, UPLOAD_DIR, AI_ENABLED } from '../config.js';
+import { DATA_DIR, UPLOAD_DIR, AVATAR_DIR, AI_ENABLED } from '../config.js';
 import { requireView, requireEditor, editingConfigured, sitePasswordOn, publicUser, joinCode } from '../auth.js';
 import { canUseAI, aiForMembers } from '../services/permissions.js';
 import { MODEL_CHOICES, modelFor, monthlyBudget } from '../services/usage.js';
@@ -101,6 +101,10 @@ router.get('/export/backup.zip', requireEditor, async (req, res) => {
   for (const name of fs.readdirSync(UPLOAD_DIR)) {
     const full = path.join(UPLOAD_DIR, name);
     if (fs.statSync(full).isFile()) zip.addFile(full, `uploads/${name}`, { compress: false });
+  }
+  for (const name of fs.existsSync(AVATAR_DIR) ? fs.readdirSync(AVATAR_DIR) : []) {
+    const full = path.join(AVATAR_DIR, name);
+    if (fs.statSync(full).isFile()) zip.addFile(full, `uploads/avatars/${name}`, { compress: false });
   }
   zip.end();
   const stamp = new Date().toISOString().slice(0, 10);
