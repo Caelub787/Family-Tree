@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { html, setHTML, $, showError, closeAllModals } from './ui.js';
+import { html, setHTML, $, showError, closeAllModals, icon, avatar, actionSheet, invalidatePeople } from './ui.js';
 import * as treeView from './views/tree.js';
 import * as peopleView from './views/people.js';
 import * as personView from './views/person.js';
@@ -9,59 +9,139 @@ import * as uploadView from './views/upload.js';
 import * as assistantView from './views/assistant.js';
 import * as settingsView from './views/settings.js';
 import * as loginView from './views/login.js';
+import * as meView from './views/me.js';
+import * as placeView from './views/place.js';
 
 export const state = { settings: null };
 
 export async function loadSettings() {
   state.settings = await api.get('/api/settings');
+  // Relationship labels depend on who is signed in, so fetch the people list fresh next time.
+  invalidatePeople();
   document.title = state.settings.site_title;
   $('#site-title').textContent = state.settings.site_title;
   drawNav();
   return state.settings;
 }
 
+export const me = () => state.settings?.user || null;
 export const isEditor = () => !!state.settings?.is_editor;
+export const isFamily = () => !!state.settings?.is_family;
 export const aiReady = () => !!state.settings?.ai_enabled;
-export const canChat = () => aiReady() && (isEditor() || state.settings?.visitors_can_chat);
+export const canUseAI = () => !!state.settings?.ai_can_use;
+export const canChat = () => aiReady() && (canUseAI() || !!state.settings?.visitors_can_chat);
+export const needsPlacing = () => !!me() && !me().person_id;
 
+// need: 'family' (any signed in family account or editor), 'editor', 'account' (a personal account)
 const routes = [
-  { path: /^\/?$/, view: treeView, nav: 'tree' },
-  { path: /^\/people$/, view: peopleView, nav: 'people' },
-  { path: /^\/person\/(\d+)$/, view: personView, nav: 'people' },
-  { path: /^\/documents$/, view: documentsView, nav: 'documents' },
+  { path: /^\/?$/, view: treeView, nav: 'tree', fab: true },
+  { path: /^\/people$/, view: peopleView, nav: 'people', fab: true },
+  { path: /^\/person\/(\d+)$/, view: personView, nav: 'people', fab: true },
+  { path: /^\/documents$/, view: documentsView, nav: 'documents', fab: true },
   { path: /^\/document\/(\d+)$/, view: documentView, nav: 'documents' },
-  { path: /^\/upload$/, view: uploadView, nav: 'upload', editor: true },
+  { path: /^\/upload$/, view: uploadView, nav: 'documents', need: 'family' },
   { path: /^\/assistant$/, view: assistantView, nav: 'assistant' },
-  { path: /^\/settings$/, view: settingsView, nav: 'settings', editor: true },
-  { path: /^\/login$/, view: loginView, nav: 'login' },
+  { path: /^\/settings$/, view: settingsView, nav: 'me', need: 'editor' },
+  { path: /^\/(login|join)$/, view: loginView, nav: 'me', open: true },
+  { path: /^\/me$/, view: meView, nav: 'me', need: 'family' },
+  { path: /^\/place$/, view: placeView, nav: 'me', need: 'account' },
 ];
 
 function drawNav() {
   const s = state.settings;
+  const user = me();
   const links = [
-    ['tree', '#/', 'Family Tree'],
-    ['people', '#/people', 'People'],
-    ['documents', '#/documents', 'Documents'],
+    ['tree', '#/', 'Tree', 'tree'],
+    ['people', '#/people', 'People', 'people'],
+    ['documents', '#/documents', 'Archive', 'archive'],
   ];
-  if (canChat()) links.push(['assistant', '#/assistant', 'Ask the AI']);
-  if (isEditor()) links.push(['upload', '#/upload', 'Upload'], ['settings', '#/settings', 'Settings']);
-  setHTML($('#main-nav'), s.can_view ? links.map(([key, href, label]) => html`<a href="${href}" data-nav="${key}">${label}</a>`) : '');
-  setHTML($('#account'), s.role
-    ? html`<span class="role-pill">${s.role === 'editor' ? 'Family editor' : 'Signed in'}</span>
-        <button class="btn btn-small btn-ghost" id="logout-btn">Sign out</button>`
-    : html`<a class="btn btn-small" href="#/login">Family sign in</a>`);
-  const out = $('#logout-btn');
-  if (out) {
-    out.onclick = async () => {
-      await api.post('/api/logout');
-      await loadSettings();
-      route();
-    };
+  if (canChat()) links.push(['assistant', '#/assistant', 'Ask AI', 'sparkle']);
+  const meLabel = isFamily() ? 'Me' : 'Sign in';
+  const meHref = isFamily() ? '#/me' : '#/login';
+
+  const tabbar = $('#tabbar');
+  tabbar.hidden = !s.can_view;
+  setHTML(tabbar, s.can_view ? [
+    ...links.map(([key, href, label, ic]) => html`<a class="tab" href="${href}" data-nav="${key}">
+      <span class="tab-icon">${icon(ic)}</span>${label}</a>`),
+    html`<a class="tab" href="${meHref}" data-nav="me"><span class="tab-icon">${icon('user')}</span>${meLabel}</a>`,
+  ] : '');
+
+  setHTML($('#topnav'), s.can_view ? links.map(([key, href, label, ic]) => html`<a href="${href}" data-nav="${key}">${icon(ic)}${label}</a>`) : '');
+
+  const name = user?.display_name || (s.role === 'editor' ? 'Editor' : '');
+  setHTML($('#top-actions'), html`
+    ${isFamily() ? html`<button class="btn btn-clay btn-small top-add" id="top-add">${icon('plus')} Add</button>` : ''}
+    ${isFamily()
+      ? html`<a class="account-btn" href="#/me" data-nav="me">${avatar({ display_name: name }, 'xs')}<span class="name">${name}</span></a>`
+      : s.can_view ? html`<a class="btn btn-small account-btn" href="#/login">Sign in</a>` : ''}`);
+  const add = $('#top-add');
+  if (add) add.onclick = openAddMenu;
+}
+
+function currentPersonId() {
+  const m = location.hash.match(/^#\/person\/(\d+)/) || location.hash.match(/[?&]person=(\d+)/);
+  return m ? Number(m[1]) : null;
+}
+
+// The + button. What it offers depends on where you are and who you are.
+export async function openAddMenu() {
+  const personId = currentPersonId();
+  const { addRelativeModal, editPersonModal } = await import('./forms.js');
+  const actions = [
+    {
+      icon: 'camera', clay: true, title: 'Scan or upload papers',
+      sub: 'Take photos of letters, photos and clippings, or pick files', href: `#/upload${personId ? `?person=${personId}` : ''}`,
+    },
+  ];
+  if (needsPlacing()) {
+    actions.push({ icon: 'userPlus', title: 'Add yourself to the tree', sub: 'Find your spot and fill in anyone in between', href: '#/place' });
   }
+  const relativeOf = personId || me()?.person_id;
+  if (relativeOf) {
+    actions.push({
+      icon: 'people', title: personId ? 'Add a relative of this person' : 'Add one of your relatives',
+      sub: 'A parent, child, brother, sister or partner',
+      onClick: async () => {
+        try {
+          const detail = await api.get(`/api/people/${relativeOf}`);
+          addRelativeModal(detail, { onSaved: () => route() });
+        } catch (err) {
+          showError(err);
+        }
+      },
+    });
+  }
+  actions.push({
+    icon: 'plus', title: 'Add someone new', sub: 'Start a person who is not linked to anyone yet',
+    onClick: () => editPersonModal(null, { onSaved: (id) => { location.hash = `#/person/${id}`; } }),
+  });
+  actionSheet('Add to the archive', actions);
+}
+
+function drawFab(show) {
+  const root = $('#fab-root');
+  if (!show) {
+    root.innerHTML = '';
+    return;
+  }
+  if ($('.fab', root)) return;
+  setHTML(root, html`<button class="fab" aria-label="Add to the archive">${icon('plus')}</button>`);
+  $('.fab', root).onclick = openAddMenu;
 }
 
 let cleanup = null;
 let currentKey = '';
+
+function allowed(found) {
+  const s = state.settings;
+  if (found.open) return true;
+  if (!s.can_view) return false;
+  if (found.need === 'family') return isFamily();
+  if (found.need === 'editor') return isEditor();
+  if (found.need === 'account') return !!me();
+  return true;
+}
 
 export async function route() {
   const hash = location.hash.replace(/^#/, '') || '/';
@@ -71,28 +151,45 @@ export async function route() {
   closeAllModals();
   let match = null;
   let found = routes.find((r) => (match = path.match(r.path)));
-  const needLogin = (!state.settings.can_view && found?.view !== loginView) || (found?.editor && !isEditor());
-  if (needLogin) {
-    sessionStorage.setItem('after-login', location.hash);
-    found = routes.find((r) => r.view === loginView);
-  }
   const app = $('#app');
   if (typeof cleanup === 'function') cleanup();
   cleanup = null;
+
+  if (found && !allowed(found)) {
+    if (found.need === 'editor' && isFamily()) {
+      setHTML(app, html`<div class="page narrow"><h1>Editors only</h1>
+        <p class="muted">Only family editors can open this page. Ask whoever runs the site if you need to change something here.</p>
+        <a class="btn" href="#/me">Back to your page</a></div>`);
+      return;
+    }
+    if (found.need === 'account' && isFamily()) {
+      setHTML(app, html`<div class="page narrow"><h1>Make your own account first</h1>
+        <p class="muted">You are signed in with the shared editor password. To put yourself on the tree, make a personal account.
+          Use the editor password as the family code and you will still be an editor.</p>
+        <a class="btn btn-primary" href="#/join">Make my account</a></div>`);
+      return;
+    }
+    sessionStorage.setItem('after-login', location.hash || '#/');
+    match = ['', 'login'];
+    found = routes.find((r) => r.view === loginView);
+  }
+
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === found?.nav));
+  drawFab(found?.fab && isFamily());
   if (!found) {
     setHTML(app, html`<div class="page"><h1>Page not found</h1><p><a href="#/">Go to the family tree</a></p></div>`);
     return;
   }
-  app.className = `app app-${found.nav}`;
+  app.className = `app app-${found.nav}${found.view === treeView ? ' app-tree' : ''}`;
+  if (found.view === assistantView) app.classList.add('app-assistant');
   const key = `${path}?${queryString || ''}`;
   if (key !== currentKey) window.scrollTo(0, 0);
   currentKey = key;
   try {
-    cleanup = await found.view.render(app, { params: match ? match.slice(1) : [], query });
+    cleanup = await found.view.render(app, { params: match ? match.slice(1) : [], query, path });
   } catch (err) {
     console.error(err);
-    setHTML(app, html`<div class="page"><div class="notice notice-error">${err.message || 'Something went wrong.'}</div>
+    setHTML(app, html`<div class="page narrow"><div class="notice notice-error">${err.message || 'Something went wrong.'}</div>
       <p><a href="#/">Back to the family tree</a></p></div>`);
     if (err.status === 401 || err.status === 403) showError(err);
   }
@@ -103,13 +200,12 @@ export function go(hash) {
   else location.hash = hash;
 }
 
-// The header can wrap onto two lines on phones, so measure it for full height pages.
-function measureHeader() {
-  const h = document.querySelector('.site-header')?.offsetHeight;
-  if (h) document.documentElement.style.setProperty('--header-h', `${h}px`);
+export async function signOut() {
+  await api.post('/api/logout');
+  sessionStorage.removeItem('tree-main');
+  await loadSettings();
+  go('#/');
 }
-window.addEventListener('resize', measureHeader);
-new ResizeObserver(measureHeader).observe(document.querySelector('.site-header'));
 
 window.addEventListener('hashchange', route);
 route();

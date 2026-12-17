@@ -13,10 +13,10 @@ const lanes = {
 db.prepare(`DELETE FROM jobs WHERE kind = 'chat' AND created_at < datetime('now', '-7 days')`).run();
 db.prepare(`DELETE FROM jobs WHERE created_at < datetime('now', '-90 days')`).run();
 
-export function createJob({ kind, targetId = null, input = {}, lane = 'background', run }) {
+export function createJob({ kind, targetId = null, input = {}, lane = 'background', run, userId = null }) {
   const id = crypto.randomUUID();
-  db.prepare('INSERT INTO jobs (id, kind, target_id, input) VALUES (?, ?, ?, ?)')
-    .run(id, kind, targetId, JSON.stringify(input));
+  db.prepare('INSERT INTO jobs (id, kind, target_id, input, user_id) VALUES (?, ?, ?, ?, ?)')
+    .run(id, kind, targetId, JSON.stringify(input), userId);
   lanes[lane].items.push({ id, run });
   pump(lane);
   return id;

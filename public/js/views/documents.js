@@ -1,6 +1,6 @@
 import { api } from '../api.js';
-import { isEditor, aiReady } from '../app.js';
-import { html, setHTML, $, docCard, getPeopleList, showError, toast, plural } from '../ui.js';
+import { isEditor, isFamily, aiReady } from '../app.js';
+import { html, setHTML, $, $$, docCard, getPeopleList, showError, toast, plural, icon } from '../ui.js';
 
 const PAGE = 60;
 
@@ -18,36 +18,37 @@ export async function render(app, { query }) {
   setHTML(app, html`
     <div class="page">
       <div class="page-head">
-        <h1>Documents and photos</h1>
-        <div class="page-head-actions">
-          ${isEditor() ? html`<a class="btn btn-primary" href="#/upload">Upload</a>` : ''}
-        </div>
+        <h1>Archive</h1>
+        ${isFamily() ? html`<a class="btn btn-clay btn-small" href="#/upload">${icon('camera')} Add papers</a>` : ''}
       </div>
       ${status?.unread_documents ? html`<div class="notice notice-ai">
-        ${plural(status.unread_documents, 'document has', 'documents have')} not been read by the AI yet.
-        The AI can write out the text, summarize it, and link it to the right people.
-        <button class="btn btn-small" id="read-all">Read them all</button></div>` : ''}
-      <form class="filters" id="filters">
-        <input type="search" name="q" placeholder="Search words inside documents..." value="${f.q}" class="search-input">
-        <select name="type">
-          <option value="">All kinds</option>
-          ${Object.entries(types).map(([k, label]) => html`<option value="${k}" ${f.type === k ? 'selected' : ''}>${label}</option>`)}
-        </select>
-        <select name="person">
-          <option value="">Anyone</option>
-          <option value="none" ${f.person === 'none' ? 'selected' : ''}>Not linked to anyone yet</option>
-          ${people.map((p) => html`<option value="${p.id}" ${f.person === String(p.id) ? 'selected' : ''}>${p.full_name}</option>`)}
-        </select>
-        <select name="sort">
-          <option value="date" ${f.sort === 'date' ? 'selected' : ''}>Oldest first</option>
-          <option value="newest" ${f.sort === 'newest' ? 'selected' : ''}>Recently added</option>
-          <option value="title" ${f.sort === 'title' ? 'selected' : ''}>By title</option>
-          ${f.q ? html`<option value="relevance" ${f.sort === 'relevance' ? 'selected' : ''}>Best match</option>` : ''}
-        </select>
+        ${plural(status.unread_documents, 'item has', 'items have')} not been read by the AI yet.
+        It can type out the words, sum it up, and link it to the right people.
+        <div><button class="btn btn-small" id="read-all">${icon('sparkle')} Read them all</button></div></div>` : ''}
+      <form class="archive-tools" id="filters">
+        <div class="search-bar">${icon('search')}<input type="search" name="q" placeholder="Search words inside papers..." value="${f.q}" enterkeyhint="search"></div>
+        <div class="row2">
+          <select name="person" aria-label="Person">
+            <option value="">Anyone</option>
+            <option value="none" ${f.person === 'none' ? 'selected' : ''}>Not linked to anyone</option>
+            ${people.map((p) => html`<option value="${p.id}" ${f.person === String(p.id) ? 'selected' : ''}>${p.full_name}</option>`)}
+          </select>
+          <select name="sort" aria-label="Order">
+            <option value="date" ${f.sort === 'date' ? 'selected' : ''}>Oldest first</option>
+            <option value="newest" ${f.sort === 'newest' ? 'selected' : ''}>Newest added</option>
+            <option value="title" ${f.sort === 'title' ? 'selected' : ''}>By title</option>
+            ${f.q ? html`<option value="relevance" ${f.sort === 'relevance' ? 'selected' : ''}>Best match</option>` : ''}
+          </select>
+        </div>
+        <input type="hidden" name="type" value="${f.type}">
       </form>
+      <div class="filter-chips" id="type-chips">
+        <button type="button" class="filter-chip ${!f.type ? 'on' : ''}" data-type="">All</button>
+        ${Object.entries(types).map(([k, label]) => html`<button type="button" class="filter-chip ${f.type === k ? 'on' : ''}" data-type="${k}">${label}</button>`)}
+      </div>
       <p class="muted small" id="doc-count"></p>
       <div class="doc-grid" id="doc-grid"></div>
-      <div class="center"><button class="btn" id="more" hidden>Show more</button></div>
+      <div class="center" style="margin-top:16px"><button class="btn" id="more" hidden>Show more</button></div>
     </div>`);
 
   const form = $('#filters');
@@ -58,7 +59,7 @@ export async function render(app, { query }) {
     const qs = params.toString();
     history.replaceState(null, '', `#/documents${qs ? `?${qs}` : ''}`);
     Object.assign(f, { q: '', type: '', person: '', sort: 'date' }, Object.fromEntries(params));
-    load(true);
+    load(true).catch(showError);
   };
   form.addEventListener('change', apply);
   form.addEventListener('input', (e) => {
@@ -68,7 +69,15 @@ export async function render(app, { query }) {
   });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
+    e.target.elements.q.blur();
     apply();
+  });
+  $$('[data-type]').forEach((b) => {
+    b.onclick = () => {
+      form.elements.type.value = b.dataset.type;
+      $$('[data-type]').forEach((x) => x.classList.toggle('on', x === b));
+      apply();
+    };
   });
 
   let offset = 0;
@@ -83,8 +92,13 @@ export async function render(app, { query }) {
     loaded = loaded.concat(data.items);
     offset += data.items.length;
     if (!$('#doc-grid')) return;
-    setHTML($('#doc-grid'), loaded.length ? loaded.map((d) => docCard(d)) : html`<p class="muted">No documents found.</p>`);
-    $('#doc-count').textContent = data.total ? `Showing ${loaded.length} of ${plural(data.total, 'item')}` : '';
+    setHTML($('#doc-grid'), loaded.length ? loaded.map((d) => docCard(d)) : '');
+    if (!loaded.length) {
+      const filtered = f.q || f.type || f.person;
+      setHTML($('#doc-count'), filtered ? 'Nothing matches that.' : html`Nothing here yet.${isFamily() ? html` <a href="#/upload">Add the first papers or photos</a>.` : ''}`);
+    } else {
+      $('#doc-count').textContent = data.total > loaded.length ? `Showing ${loaded.length} of ${data.total}` : plural(data.total, 'item');
+    }
     $('#more').hidden = loaded.length >= data.total;
   }
   $('#more').onclick = () => load(false).catch(showError);
@@ -95,7 +109,7 @@ export async function render(app, { query }) {
     readAll.onclick = async () => {
       try {
         const { queued } = await api.post('/api/ai/read-all');
-        toast(`The AI is reading ${plural(queued, 'document')}. This runs in the background; check back in a few minutes.`, 'success', 7000);
+        toast(`The AI is reading ${plural(queued, 'item')} in the background. Check back in a few minutes.`, 'success', 7000);
         readAll.closest('.notice').remove();
         load(true);
       } catch (err) {

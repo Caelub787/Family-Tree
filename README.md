@@ -4,20 +4,35 @@ A website to keep all of Nana's old photos, letters, newspaper clippings and rec
 
 ## What it does
 
-* **Family tree.** Click anyone on the tree to see their dates, their family, and every photo or document they show up in.
-* **Uploads.** Drag in scans and photos (JPG, PNG, TIFF, iPhone HEIC photos, PDF, text files, even audio and video). You can drop in up to 200 at once and tag who is in them.
+* **Family tree.** Tap anyone on the tree to see their dates, their family, and every photo or document they show up in.
+* **Family accounts.** Family members join with a family code, then sign in as themselves.
+* **Add yourself to the tree.** Once you join, the site walks you through finding your spot. You pick the closest relative already on the tree, say how you're related ("she's my grandma"), and fill in anyone in between, like your mom or dad. Everyone gets added and linked in one go.
+* **"Your grandmother", "your second cousin".** When you're signed in and on the tree, every card and page shows how that person is related to you.
+* **Works great on phones.** Bottom tabs, big buttons, and a camera button so you can snap photos of letters and clippings right from your phone. On a computer you get a wider layout with a side panel.
+* **Uploads.** Take photos with your phone, or drag in scans and photos (JPG, PNG, TIFF, iPhone HEIC photos, PDF, text files, even audio and video). You can drop in up to 200 at once and tag who is in them.
 * **The AI reads everything.** Claude looks at each upload, types out the handwriting, guesses the date and place, and picks out family members it sees mentioned. People it is sure about get linked for you. Anyone else shows up as a suggestion you can link with one click.
-* **Find records online.** On any person's page there's a "Find records online with AI" button. It searches the web (graves, obituaries, old newspapers, census, immigration and military records) and saves possible matches on that person's page. You decide which ones to keep.
+* **Find records online.** On the page of anyone who has passed away there's a button to search the web for them. It searches the web (graves, obituaries, old newspapers, census, immigration and military records) and saves possible matches on that person's page. You decide which ones to keep.
 * **Ask the AI.** A chat page where you can ask things like "What do we know about Great Grandpa's parents?" It reads the whole archive and can search the web too.
-* **Privacy.** Anyone marked as still living only shows up as a name to visitors. Any document can be marked private so only family editors see it. The AI will not go looking for living people online.
+* **Privacy.** Anyone marked as still living only shows up as a name to visitors. Any document can be marked private so only signed in family see it. The AI will not go looking for living people online.
+* **AI spending limit.** Pick a monthly dollar limit and cheaper AI models in Settings so the AI never burns through your credits.
 * **Bring in an existing tree.** If someone already has a tree on Ancestry, FamilySearch or MyHeritage, export it as a GEDCOM file and import it from Settings. You can export one too.
 * **Backups.** Settings has a button that downloads everything (database and every file) as one zip.
 
 ## Who can do what
 
-* **Anyone with the link** can look at the tree, people and documents (except private ones).
-* **Family editors** sign in with the edit password. They can upload, edit, link people, and use the AI.
-* If you'd rather the whole site be private, set a `SITE_PASSWORD` and visitors will need that to look at anything.
+* **Anyone with the link** can look at the tree, people and documents (except private ones and living people's details).
+* **Family members** join with the family code. They see everything, can add papers and photos, put themselves on the tree, and add relatives. They can change the people and papers they added themselves, but not other people's.
+* **Family editors** can change anything, run Settings, and make or turn off the family code. You become an editor by signing in with the edit password, or by joining with the edit password as your family code. An editor can also make anyone else an editor in Settings.
+* If you'd rather the whole site be private, set a `SITE_PASSWORD`. Then visitors need that password or a family account to look at anything.
+
+### Getting the family signed up
+
+1. Sign in as an editor and go to **Me > Settings**.
+2. Under **Family accounts**, tap **Make a family code**. You'll get something like `maple-river-42`.
+3. Tap **Copy invite link** and text or email it to the family. The link fills in the code for them.
+4. They pick a name and password, then the site helps them add themselves to the tree.
+
+If someone forgets their password, open their account in Settings and tap **New password**. If someone linked themselves to the wrong person, you can fix that there too. To stop new sign ups, tap **Turn off joining**. People who already joined can still sign in.
 
 ## Putting it online with Render
 
@@ -35,7 +50,8 @@ Then:
    * `EDIT_PASSWORD`: the password family editors will use. Make it something decent and only give it to people you trust to change things.
    * `ANTHROPIC_API_KEY`: the Claude key from above.
 4. Click **Apply**. The first build takes a few minutes. When it's done, Render gives you a link like `https://family-archive-abcd.onrender.com`.
-5. Open the link, click **Family sign in**, type the edit password, and add Nana (or whoever you want in the middle of the tree) as the first person. Or import a GEDCOM file from Settings.
+5. Open the link, tap **Sign in**, then **Join the family**. Use the edit password as the family code. That makes you an editor with your own account.
+6. Add Nana (or whoever you want in the middle of the tree) as the first person, or import a GEDCOM file from Settings. Then make a family code so everyone else can join.
 
 Want your own web address like `ourfamily.com`? Buy the name anywhere and add it in Render under your site's **Settings > Custom Domains**.
 
@@ -47,14 +63,26 @@ Want your own web address like `ourfamily.com`? Buy the name anywhere and add it
   * Searching online for one person: usually somewhere from 50 cents to a couple dollars, since it runs a lot of searches.
   * A question in the chat: a few cents, more if it searches the web.
 
-  You can set a monthly spending limit in the Claude Console so there are no surprises.
+### Keeping the AI cheap
 
-The AI uses Claude Opus 5.5. If Claude ever declines a request, the site automatically retries it with a backup model, so you shouldn't see those errors.
+In **Settings > AI helper** you can:
+
+* **Set a monthly limit.** Once the AI has used that much in a month, it stops until the 1st. Uploads still work, they just don't get read until next month (or until you raise the limit).
+* **Pick cheaper models.** Reading papers and searching the web each have their own choice. Opus 5.5 is the best and the default. Sonnet 5.5 costs about half and is still very good. Haiku 5.5 is far cheaper and fine for clear typed papers, but weaker on hard handwriting.
+* **Choose who can use it.** By default only editors can run the AI. Turn on "Let family members use the AI" if you want everyone to be able to.
+* **See what it's spent** this month and last month.
+
+The numbers in Settings are estimates. Your real bill is in the Claude Console, where you can also set a hard limit.
+
+The site needs a Claude API key, the kind billed through the Claude Console. A Claude Pro or Max chat subscription can't be used for this.
+
+If Claude ever declines a request, the site automatically retries it with a backup model, so you shouldn't see those errors.
 
 ## Tips for scanning
 
 * Scan at 300 dpi or more, 600 for small photos. A phone photo is fine if the paper is flat and the light is even.
 * If there's writing on the back of a photo, scan the back too. It often has names and dates on it.
+* On a phone, tap the orange **+** button and **Scan or upload papers**. Put the paper flat near a window, fill the screen with it, and hold steady.
 * Upload a batch for one person at a time and put their name in the "Who is in them" box so everything gets tagged right away.
 * Leave "Have the AI read them" checked. It fills in titles, dates and transcriptions for you, and you can fix anything it gets wrong.
 
@@ -68,12 +96,12 @@ Change these in Render under your site's **Environment** tab. The site restarts 
 
 | Setting | What it does |
 | --- | --- |
-| `EDIT_PASSWORD` | Password for family editors. Changing it signs everyone out. |
+| `EDIT_PASSWORD` | Shared password for family editors, and the family code that makes an editor account. Changing it signs out anyone using the shared password. |
 | `SITE_PASSWORD` | Optional. If set, people need it just to look at the site. |
 | `ANTHROPIC_API_KEY` | Your Claude key. Leave it out and the site works fine, just without the AI. |
-| `ASSISTANT_FOR_VISITORS` | Set to `true` to let visitors (not just editors) use the Ask the AI page. Off by default since it costs money. |
+| `ASSISTANT_FOR_VISITORS` | Set to `true` to let visitors who aren't signed in use the Ask the AI page. Off by default since it costs money. |
 | `VISITOR_CHAT_DAILY_LIMIT` | How many questions visitors can ask per day in total, if the above is on. Default 25. |
-| `CLAUDE_MODEL` | Which Claude model to use. Default `claude-opus-5-5`. |
+| `CLAUDE_MODEL` | Which Claude model to use when nothing is picked in Settings. Default `claude-opus-5-5`. |
 | `MAX_UPLOAD_MB` | Biggest file allowed, in MB. Default 100. |
 
 ## Running it on your own computer

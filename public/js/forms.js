@@ -3,43 +3,48 @@ import { html, $, openModal, formData, busy, showError, toast, personPicker, inv
 
 const DATE_HINT = 'e.g. 12 March 1901 or about 1890';
 
-function personFields(p = {}) {
+// Shared person form. Only the common boxes show at first, the rest sit under "More details".
+export function personFields(p = {}, { lockLiving = false } = {}) {
   const sex = p.sex || 'U';
+  const extra = p.middle_name || p.maiden_name || p.nickname || p.burial_place || p.occupation || p.bio;
   return html`
-    <div class="grid-3">
-      <label>First name<input name="first_name" value="${p.first_name || ''}"></label>
-      <label>Middle name(s)<input name="middle_name" value="${p.middle_name || ''}"></label>
-      <label>Last name<input name="last_name" value="${p.last_name || ''}"></label>
+    <div class="grid-2">
+      <label>First name<input name="first_name" value="${p.first_name || ''}" autocomplete="off"></label>
+      <label>Last name<input name="last_name" value="${p.last_name || ''}" autocomplete="off"></label>
     </div>
-    <div class="grid-3">
-      <label>Maiden or birth surname<input name="maiden_name" value="${p.maiden_name || ''}" placeholder="If it changed"></label>
-      <label>Nickname<input name="nickname" value="${p.nickname || ''}"></label>
-      <fieldset class="radio-row"><legend>Sex</legend>
-        <label><input type="radio" name="sex" value="M" ${sex === 'M' ? 'checked' : ''}> Male</label>
-        <label><input type="radio" name="sex" value="F" ${sex === 'F' ? 'checked' : ''}> Female</label>
-        <label><input type="radio" name="sex" value="U" ${sex === 'U' ? 'checked' : ''}> Not sure</label>
-      </fieldset>
-    </div>
+    <fieldset><legend>Sex</legend><div class="seg">
+      <label><input type="radio" name="sex" value="M" ${sex === 'M' ? 'checked' : ''}><span>Male</span></label>
+      <label><input type="radio" name="sex" value="F" ${sex === 'F' ? 'checked' : ''}><span>Female</span></label>
+      <label><input type="radio" name="sex" value="U" ${sex === 'U' ? 'checked' : ''}><span>Not sure</span></label>
+    </div></fieldset>
     <div class="grid-2">
       <label>Birth date<input name="birth_date" value="${p.birth_date || ''}" placeholder="${DATE_HINT}"></label>
-      <label>Birth place<input name="birth_place" value="${p.birth_place || ''}" placeholder="Town, county, state or country"></label>
+      <label>Birth place<input name="birth_place" value="${p.birth_place || ''}" placeholder="Town, state or country"></label>
     </div>
-    <label class="check"><input type="checkbox" name="living" ${p.living ? 'checked' : ''}> Still living
-      <span class="muted small">(their dates, places and story are hidden from visitors who are not signed in)</span></label>
+    ${lockLiving ? '' : html`<label class="check"><input type="checkbox" name="living" ${p.living ? 'checked' : ''}><span>Still living
+      <span class="hint">Their dates, places and story are only shown to signed in family.</span></span></label>
     <div class="grid-2 death-fields">
       <label>Death date<input name="death_date" value="${p.death_date || ''}" placeholder="${DATE_HINT}"></label>
       <label>Death place<input name="death_place" value="${p.death_place || ''}"></label>
-    </div>
-    <div class="grid-2">
-      <label>Buried at<input name="burial_place" value="${p.burial_place || ''}" placeholder="Cemetery and town"></label>
-      <label>Occupation<input name="occupation" value="${p.occupation || ''}"></label>
-    </div>
-    <label>Life story and notes<textarea name="bio" rows="5" placeholder="Stories, memories, where they lived, what they were like...">${p.bio || ''}</textarea></label>`;
+    </div>`}
+    <details class="more" ${extra ? 'open' : ''}><summary>More details</summary>
+      <div class="grid-2">
+        <label>Middle name(s)<input name="middle_name" value="${p.middle_name || ''}"></label>
+        <label>Nickname<input name="nickname" value="${p.nickname || ''}"></label>
+      </div>
+      <label>Maiden or birth surname<input name="maiden_name" value="${p.maiden_name || ''}" placeholder="If it changed when they married"></label>
+      <div class="grid-2">
+        ${lockLiving ? '' : html`<label>Buried at<input name="burial_place" value="${p.burial_place || ''}" placeholder="Cemetery and town"></label>`}
+        <label>Work<input name="occupation" value="${p.occupation || ''}" placeholder="Farmer, nurse, teacher..."></label>
+      </div>
+      <label>Life story and notes<textarea name="bio" rows="4" placeholder="Stories, memories, where they lived, what they were like...">${p.bio || ''}</textarea></label>
+    </details>`;
 }
 
-function wireLiving(form) {
+export function wireLiving(form) {
   const box = $('input[name=living]', form);
   const death = $('.death-fields', form);
+  if (!box || !death) return;
   const sync = () => death.classList.toggle('dim', box.checked);
   box.addEventListener('change', sync);
   sync();
@@ -82,9 +87,9 @@ export function editPersonModal(person, { onSaved } = {}) {
 
 const RELATIONS = {
   parent: 'Parent',
-  spouse: 'Husband, wife or partner',
   child: 'Child',
   sibling: 'Brother or sister',
+  spouse: 'Husband, wife or partner',
 };
 
 // detail is the response of GET /api/people/:id
@@ -95,11 +100,11 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
     title: `Add a relative of ${p.display_name}`,
     wide: true,
     body: html`<form class="form">
-      <fieldset class="radio-row big"><legend>This new person is ${p.display_name}'s...</legend>
+      <fieldset><legend>This person is ${p.display_name}'s...</legend><div class="seg">
         ${Object.entries(RELATIONS).map(([k, label]) => html`
-          <label class="${k === 'sibling' && !canSibling ? 'disabled' : ''}" title="${k === 'sibling' && !canSibling ? 'Add a parent first, then brothers and sisters can be added' : ''}">
-            <input type="radio" name="relation" value="${k}" ${k === initialRelation ? 'checked' : ''} ${k === 'sibling' && !canSibling ? 'disabled' : ''}> ${label}</label>`)}
-      </fieldset>
+          <label title="${k === 'sibling' && !canSibling ? 'Add a parent first, then brothers and sisters can be added' : ''}">
+            <input type="radio" name="relation" value="${k}" ${k === initialRelation ? 'checked' : ''} ${k === 'sibling' && !canSibling ? 'disabled' : ''}><span>${label}</span></label>`)}
+      </div>${!canSibling ? html`<span class="hint">To add a brother or sister, add a parent first.</span>` : ''}</fieldset>
       <div class="other-parent" hidden>
         <label>Other parent
           <select name="other_parent_id">
@@ -107,10 +112,10 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
             <option value="">Not known or not in the tree</option>
           </select></label>
       </div>
-      <fieldset class="radio-row"><legend>Who is it?</legend>
-        <label><input type="radio" name="mode" value="new" checked> Someone new</label>
-        <label><input type="radio" name="mode" value="existing"> Someone already in the tree</label>
-      </fieldset>
+      <fieldset><legend>Who is it?</legend><div class="seg">
+        <label><input type="radio" name="mode" value="new" checked><span>Someone new</span></label>
+        <label><input type="radio" name="mode" value="existing"><span>Already on the tree</span></label>
+      </div></fieldset>
       <div class="mode-existing" hidden><label>Find them<div class="existing-picker"></div></label></div>
       <div class="mode-new">${personFields({ last_name: p.last_name })}</div>
       <div class="form-actions">

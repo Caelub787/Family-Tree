@@ -5,7 +5,9 @@ import multer from 'multer';
 import yazl from 'yazl';
 import { db, getSetting, setSetting } from '../db.js';
 import { DATA_DIR, UPLOAD_DIR, AI_ENABLED } from '../config.js';
-import { requireView, requireEditor, editingConfigured, sitePasswordOn } from '../auth.js';
+import { requireView, requireEditor, editingConfigured, sitePasswordOn, publicUser, joinCode } from '../auth.js';
+import { canUseAI, aiForMembers } from '../services/permissions.js';
+import { MODEL_CHOICES, modelFor, monthlyBudget } from '../services/usage.js';
 import { httpError } from '../services/people.js';
 import { importGedcom, exportGedcom } from '../services/gedcom.js';
 import { VISITORS_CAN_CHAT } from '../services/ai.js';
@@ -18,11 +20,15 @@ router.get('/settings', (req, res) => {
   const base = {
     site_title: getSetting('site_title', 'Our Family Archive'),
     role: req.role,
+    user: publicUser(req.user),
     can_view: req.canView,
     is_editor: req.isEditor,
+    is_family: req.isFamily,
     editing_configured: editingConfigured(),
     site_password_on: sitePasswordOn(),
+    joining_on: !!joinCode(),
     ai_enabled: AI_ENABLED,
+    ai_can_use: canUseAI(req),
     visitors_can_chat: VISITORS_CAN_CHAT,
   };
   if (!req.canView) return res.json(base);
@@ -32,8 +38,15 @@ router.get('/settings', (req, res) => {
     root_person_id: Number(getSetting('root_person_id', '0')) || null,
     counts: {
       people: db.prepare('SELECT COUNT(*) AS n FROM people').get().n,
-      documents: db.prepare(`SELECT COUNT(*) AS n FROM documents ${req.isEditor ? '' : 'WHERE is_private = 0'}`).get().n,
+      documents: db.prepare(`SELECT COUNT(*) AS n FROM documents ${req.isFamily ? '' : 'WHERE is_private = 0'}`).get().n,
     },
+    ...(req.isEditor ? {
+      ai_for_members: aiForMembers(),
+      ai_monthly_budget: monthlyBudget(),
+      model_reading: modelFor('reading'),
+      model_research: modelFor('research'),
+      model_choices: MODEL_CHOICES,
+    } : {}),
   });
 });
 
@@ -45,13 +58,26 @@ router.put('/settings', requireEditor, (req, res) => {
     if (!db.prepare('SELECT 1 FROM people WHERE id = ?').get(id)) throw httpError(400, 'That person was not found.');
     setSetting('root_person_id', id);
   }
+  if ('ai_for_members' in req.body) setSetting('ai_for_members', req.body.ai_for_members ? '1' : '0');
+  if ('ai_monthly_budget' in req.body) {
+    const n = Number(req.body.ai_monthly_budget || 0);
+    if (!Number.isFinite(n) || n < 0) throw httpError(400, 'The monthly limit has to be a number of dollars, or 0 for no limit.');
+    setSetting('ai_monthly_budget', Math.round(n * 100) / 100);
+  }
+  for (const kind of ['reading', 'research']) {
+    const key = `model_${kind}`;
+    if (key in req.body) {
+      if (!MODEL_CHOICES.some((m) => m.id === req.body[key])) throw httpError(400, 'Unknown model.');
+      setSetting(key, req.body[key]);
+    }
+  }
   res.json({ ok: true });
 });
 
 router.get('/export/family.ged', requireView, (req, res) => {
   res.attachment('family-tree.ged');
   res.type('text/plain; charset=utf-8');
-  res.send(exportGedcom({ includeLiving: req.isEditor }));
+  res.send(exportGedcom({ includeLiving: req.isFamily }));
 });
 
 router.post('/import/gedcom', requireEditor, smallUpload.single('file'), (req, res) => {

@@ -142,6 +142,39 @@ const migrations = [
     value TEXT NOT NULL
   );
   `,
+  // Family accounts, who added what, and a record of AI spending.
+  `
+  CREATE TABLE users (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name TEXT NOT NULL DEFAULT '',
+    pass_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'member',
+    person_id INTEGER UNIQUE REFERENCES people(id) ON DELETE SET NULL,
+    session_version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen_at TEXT
+  );
+
+  ALTER TABLE people ADD COLUMN created_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+  ALTER TABLE documents ADD COLUMN uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+  ALTER TABLE jobs ADD COLUMN user_id INTEGER;
+
+  CREATE TABLE ai_usage (
+    id INTEGER PRIMARY KEY,
+    job_id TEXT,
+    kind TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+    web_searches INTEGER NOT NULL DEFAULT 0,
+    cost REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX ai_usage_created ON ai_usage(created_at);
+  `,
 ];
 
 function migrate() {

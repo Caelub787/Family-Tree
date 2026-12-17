@@ -1,4 +1,5 @@
 import { db, extractYear } from '../db.js';
+import { loadGraph, relationsTo } from './kinship.js';
 
 export const PERSON_FIELDS = [
   'first_name', 'middle_name', 'last_name', 'maiden_name', 'nickname', 'sex',
@@ -46,9 +47,10 @@ export function lifeSpan(p) {
 }
 
 // What the public (not signed in) may see about a living person.
-export function shapePerson(p, isEditor) {
+// seesPrivate is true for signed in family members.
+export function shapePerson(p, seesPrivate) {
   if (!p) return null;
-  const hidden = !isEditor && p.living;
+  const hidden = !seesPrivate && p.living;
   const base = hidden
     ? {
         id: p.id, first_name: p.first_name, last_name: p.last_name, nickname: p.nickname, sex: p.sex,
@@ -59,14 +61,15 @@ export function shapePerson(p, isEditor) {
   base.display_name = displayName(base);
   base.full_name = fullName(base);
   base.life_span = hidden ? 'Living' : lifeSpan(base);
-  base.photo_url = photoUrl(p, isEditor);
+  base.photo_url = photoUrl(p, seesPrivate);
+  delete base.created_by;
   return base;
 }
 
-function photoUrl(p, isEditor) {
+function photoUrl(p, seesPrivate) {
   if (!p.photo_doc_id) return null;
   const doc = db.prepare('SELECT id, has_thumb, is_private FROM documents WHERE id = ?').get(p.photo_doc_id);
-  if (!doc || !doc.has_thumb || (doc.is_private && !isEditor)) return null;
+  if (!doc || !doc.has_thumb || (doc.is_private && !seesPrivate)) return null;
   return `/files/${doc.id}/thumb`;
 }
 
@@ -148,8 +151,9 @@ export function httpError(status, message) {
   return err;
 }
 
-// Data in the shape the family-chart library expects.
-export function treeData(isEditor) {
+// Data in the shape the family-chart library expects. meId is the signed in
+// person, so each card can say how they are related to them.
+export function treeData(seesPrivate, meId = null) {
   const people = db.prepare('SELECT * FROM people').all();
   const parents = new Map();
   const children = new Map();
@@ -168,12 +172,14 @@ export function treeData(isEditor) {
   }
   const docCounts = new Map(
     db.prepare(`SELECT dp.person_id, COUNT(*) AS n FROM document_people dp JOIN documents d ON d.id = dp.document_id
-      ${isEditor ? '' : 'WHERE d.is_private = 0'} GROUP BY dp.person_id`).all().map((r) => [r.person_id, r.n]),
+      ${seesPrivate ? '' : 'WHERE d.is_private = 0'} GROUP BY dp.person_id`).all().map((r) => [r.person_id, r.n]),
   );
+  const relTo = meId ? relationsTo(meId, loadGraph()) : () => null;
   const birthYear = new Map(people.map((p) => [String(p.id), extractYear(p.birth_date) ?? 9999]));
   const byBirth = (a, b) => birthYear.get(a) - birthYear.get(b);
   return people.map((raw) => {
-    const p = shapePerson(raw, isEditor);
+    const p = shapePerson(raw, seesPrivate);
+    const rel = relTo(raw.id);
     return {
       id: String(p.id),
       data: {
@@ -185,6 +191,8 @@ export function treeData(isEditor) {
         life_span: p.life_span,
         avatar: p.photo_url || '',
         docs: docCounts.get(raw.id) || 0,
+        me: raw.id === meId,
+        rel: rel && rel !== 'you' ? rel : '',
       },
       rels: {
         parents: parents.get(raw.id) || [],

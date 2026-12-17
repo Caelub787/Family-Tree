@@ -4,7 +4,8 @@ import cookieParser from 'cookie-parser';
 import multer from 'multer';
 import { PORT, ROOT_DIR, SESSION_SECRET, IS_PROD, EDIT_PASSWORD, AI_ENABLED, DATA_DIR } from './config.js';
 import './db.js';
-import { attachRole, login, logout } from './auth.js';
+import { attachRole, login, logout, join } from './auth.js';
+import accountRoutes from './routes/account.js';
 import peopleRoutes from './routes/people.js';
 import documentRoutes, { filesRouter } from './routes/documents.js';
 import aiRoutes from './routes/ai.js';
@@ -43,6 +44,8 @@ app.use('/api', (req, res, next) => {
 
 app.post('/api/login', login);
 app.post('/api/logout', logout);
+app.post('/api/join', join);
+app.use('/api', accountRoutes);
 app.use('/api', adminRoutes);
 app.use('/api', peopleRoutes);
 app.use('/api', documentRoutes);
@@ -55,6 +58,7 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 const nm = path.join(ROOT_DIR, 'node_modules');
 app.use('/vendor/d3', express.static(path.join(nm, 'd3', 'dist'), { maxAge: '7d' }));
 app.use('/vendor/family-chart', express.static(path.join(nm, 'family-chart', 'dist'), { maxAge: '7d' }));
+app.use('/vendor/fonts', express.static(path.join(nm, '@fontsource-variable', 'fraunces', 'files'), { maxAge: '30d' }));
 
 app.use(express.static(path.join(ROOT_DIR, 'public'), { maxAge: IS_PROD ? '1h' : 0 }));
 app.get('/{*splat}', (_req, res) => res.sendFile(path.join(ROOT_DIR, 'public', 'index.html')));

@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
 import { betaTool } from '@anthropic-ai/sdk/helpers/beta/json-schema';
 import { db, parseJSON, extractYear } from '../db.js';
-import { AI_ENABLED, CLAUDE_MODEL } from '../config.js';
+import { AI_ENABLED } from '../config.js';
+import { modelFor, recordUsage, checkBudget, overBudget, BUDGET_MESSAGE } from './usage.js';
 import { createJob, jobsToday } from './jobs.js';
 import { imageForAI, isImage, uploadPath } from './files.js';
 import {
@@ -28,8 +29,10 @@ function fallbackParams(model) {
   return {};
 }
 
-function requestBase(effort) {
-  return { model: CLAUDE_MODEL, output_config: { effort }, ...fallbackParams(CLAUDE_MODEL) };
+// kind is "reading" or "research", each with its own model choice in Settings.
+function requestBase(effort, kind) {
+  const model = modelFor(kind);
+  return { model, output_config: { effort }, ...fallbackParams(model) };
 }
 
 function textOf(message) {
@@ -49,8 +52,8 @@ const WEB_FETCH = { type: 'web_fetch_20260318', name: 'web_fetch' };
 /* Shared descriptions of the family                                    */
 /* ------------------------------------------------------------------ */
 
-function personLine(p, isEditor) {
-  const s = shapePerson(p, isEditor);
+function personLine(p, seesPrivate) {
+  const s = shapePerson(p, seesPrivate);
   if (s.details_hidden) return `#${p.id} ${s.display_name} (living, details private)`;
   const bits = [`#${p.id} ${fullName(p)}`];
   if (p.nickname) bits.push(`called "${p.nickname}"`);
@@ -62,7 +65,7 @@ function personLine(p, isEditor) {
   return bits.join('; ');
 }
 
-function familyIndex(isEditor) {
+function familyIndex(seesPrivate) {
   const people = db.prepare('SELECT * FROM people ORDER BY id').all();
   const parents = new Map();
   for (const r of db.prepare('SELECT parent_id, child_id FROM parent_child').all()) {
@@ -77,17 +80,17 @@ function familyIndex(isEditor) {
     }
   }
   return people.map((p) => {
-    let line = personLine(p, isEditor);
+    let line = personLine(p, seesPrivate);
     if (parents.has(p.id)) line += `; parents ${parents.get(p.id).join(' and ')}`;
     if (spouses.has(p.id)) line += `; spouse/partner ${spouses.get(p.id).join(', ')}`;
     return line;
   }).join('\n');
 }
 
-function documentIndex(isEditor, limit = 1500) {
+function documentIndex(seesPrivate, limit = 1500) {
   const rows = db.prepare(`SELECT id, title, doc_type, date_text, place, ai_summary, description FROM documents
-    ${isEditor ? '' : 'WHERE is_private = 0'} ORDER BY COALESCE(year, 99999), id LIMIT ?`).all(limit);
-  const total = db.prepare(`SELECT COUNT(*) AS n FROM documents ${isEditor ? '' : 'WHERE is_private = 0'}`).get().n;
+    ${seesPrivate ? '' : 'WHERE is_private = 0'} ORDER BY COALESCE(year, 99999), id LIMIT ?`).all(limit);
+  const total = db.prepare(`SELECT COUNT(*) AS n FROM documents ${seesPrivate ? '' : 'WHERE is_private = 0'}`).get().n;
   const links = new Map();
   for (const r of db.prepare('SELECT document_id, person_id FROM document_people').all()) {
     if (!links.has(r.document_id)) links.set(r.document_id, []);
@@ -153,15 +156,16 @@ The family tree so far:
 ${familyIndex(true) || '(no one has been added yet)'}`;
 }
 
-export function queueDocumentReading(docId, { autoLink = true } = {}) {
+export function queueDocumentReading(docId, { autoLink = true, userId = null } = {}) {
   const doc = getDocument(docId);
-  if (!doc) return null;
+  if (!doc || overBudget()) return null;
   if (['queued', 'running'].includes(doc.ai_status)) return null;
   db.prepare("UPDATE documents SET ai_status = 'queued', ai_error = '' WHERE id = ?").run(docId);
   return createJob({
     kind: 'read_document',
     targetId: docId,
     input: { autoLink },
+    userId,
     run: (ctx) => readDocument(docId, ctx, { autoLink }).catch((err) => {
       db.prepare("UPDATE documents SET ai_status = 'error', ai_error = ? WHERE id = ?")
         .run(String(err.message || err).slice(0, 500), docId);
@@ -190,6 +194,7 @@ async function documentContent(doc) {
 async function readDocument(docId, ctx, { autoLink }) {
   const doc = getDocument(docId);
   if (!doc) throw new Error('This document was deleted.');
+  if (overBudget()) throw new Error(BUDGET_MESSAGE);
   db.prepare("UPDATE documents SET ai_status = 'running' WHERE id = ?").run(docId);
   ctx.progress(`Reading "${doc.title}"`);
 
@@ -209,13 +214,14 @@ async function readDocument(docId, ctx, { autoLink }) {
   ];
 
   const stream = getClient().beta.messages.stream({
-    ...requestBase('medium'),
+    ...requestBase('medium', 'reading'),
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: READ_SCHEMA } },
     max_tokens: 32000,
     system: [{ type: 'text', text: readingSystemPrompt(), cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content }],
   });
   const message = await stream.finalMessage();
+  recordUsage(message, { jobId: ctx.id, kind: 'read_document' });
   checkStop(message);
   if (message.stop_reason === 'max_tokens') throw new Error('This document has more text than the AI could write out in one go.');
   const out = parseJSON(textOf(message), null);
@@ -306,7 +312,7 @@ function makeSaveLeadTool({ jobId, ctx, saved, fixedPersonId = null }) {
   });
 }
 
-function archiveTools({ isEditor, ctx }) {
+function archiveTools({ seesPrivate, ctx }) {
   const searchArchive = betaTool({
     name: 'search_archive',
     description: 'Search the words inside every document in the family archive (titles, transcriptions, notes and summaries). '
@@ -325,7 +331,7 @@ function archiveTools({ isEditor, ctx }) {
       const rows = db.prepare(`SELECT d.id, d.title, d.doc_type, d.date_text,
           snippet(documents_fts, -1, '[', ']', ' ... ', 24) AS snip
         FROM documents_fts JOIN documents d ON d.id = documents_fts.rowid
-        WHERE documents_fts MATCH ? ${isEditor ? '' : 'AND d.is_private = 0'} ORDER BY rank LIMIT 15`).all(match);
+        WHERE documents_fts MATCH ? ${seesPrivate ? '' : 'AND d.is_private = 0'} ORDER BY rank LIMIT 15`).all(match);
       if (!rows.length) return `No documents mention "${query}".`;
       return rows.map((r) => `doc ${r.id}: "${r.title}" (${DOC_TYPES[r.doc_type] || 'Other'}${r.date_text ? `, ${r.date_text}` : ''})\n  ${r.snip.replace(/\s+/g, ' ')}`).join('\n');
     },
@@ -343,9 +349,9 @@ function archiveTools({ isEditor, ctx }) {
     },
     run: async (input) => {
       const doc = getDocument(Number(input?.document_id));
-      if (!doc || (doc.is_private && !isEditor)) return 'There is no document with that id.';
+      if (!doc || (doc.is_private && !seesPrivate)) return 'There is no document with that id.';
       ctx.progress(`Opening "${doc.title}"`);
-      const people = docPeople(doc.id, isEditor).map((p) => `#${p.id} ${p.name}`).join(', ');
+      const people = docPeople(doc.id, seesPrivate).map((p) => `#${p.id} ${p.name}`).join(', ');
       const facts = parseJSON(doc.ai_facts, []);
       const text = [
         `doc ${doc.id}: "${doc.title}"`,
@@ -386,27 +392,27 @@ function archiveTools({ isEditor, ctx }) {
     run: async (input) => {
       const id = Number(input?.person_id);
       if (!getPerson(id)) return 'There is no person with that id.';
-      return personDossier(id, isEditor);
+      return personDossier(id, seesPrivate);
     },
   });
 
   return [searchArchive, readDocumentTool, getPersonTool];
 }
 
-function personDossier(id, isEditor) {
+function personDossier(id, seesPrivate) {
   const p = getPerson(id);
-  const s = shapePerson(p, isEditor);
-  const rel = (list) => list.map((x) => personLine(x, isEditor)).join('\n  ') || 'none listed';
+  const s = shapePerson(p, seesPrivate);
+  const rel = (list) => list.map((x) => personLine(x, seesPrivate)).join('\n  ') || 'none listed';
   const docs = db.prepare(`SELECT d.* FROM document_people dp JOIN documents d ON d.id = dp.document_id
-    WHERE dp.person_id = ? ${isEditor ? '' : 'AND d.is_private = 0'} ORDER BY COALESCE(d.year, 99999)`).all(id);
+    WHERE dp.person_id = ? ${seesPrivate ? '' : 'AND d.is_private = 0'} ORDER BY COALESCE(d.year, 99999)`).all(id);
   const leads = db.prepare("SELECT title, url, status FROM leads WHERE person_id = ? AND status <> 'dismissed'").all(id);
   const dismissed = db.prepare("SELECT url FROM leads WHERE person_id = ? AND status = 'dismissed'").all(id);
   return [
-    `PERSON ${personLine(p, isEditor)}`,
+    `PERSON ${personLine(p, seesPrivate)}`,
     !s.details_hidden && p.burial_place && `Buried: ${p.burial_place}`,
     !s.details_hidden && p.bio && `Family notes: ${p.bio.slice(0, 4000)}`,
     `Parents:\n  ${rel(parentsOf(id))}`,
-    `Spouses/partners:\n  ${partnersOf(id).map((x) => `${personLine(x, isEditor)}${x.union_date ? `; married ${x.union_date}` : ''}${x.union_place ? ` in ${x.union_place}` : ''}`).join('\n  ') || 'none listed'}`,
+    `Spouses/partners:\n  ${partnersOf(id).map((x) => `${personLine(x, seesPrivate)}${x.union_date ? `; married ${x.union_date}` : ''}${x.union_place ? ` in ${x.union_place}` : ''}`).join('\n  ') || 'none listed'}`,
     `Children:\n  ${rel(childrenOf(id))}`,
     `Siblings:\n  ${rel(siblingsOf(id))}`,
     `Documents the family has about them:\n${docs.map((d) => {
@@ -433,7 +439,7 @@ function logToolCalls(message, ctx) {
 /* 2. Researching one person online                                     */
 /* ------------------------------------------------------------------ */
 
-export function queueResearch(personId) {
+export function queueResearch(personId, { userId = null } = {}) {
   const p = getPerson(personId);
   if (!p) throw httpError(404, 'That person was not found.');
   if (p.living) {
@@ -443,7 +449,8 @@ export function queueResearch(personId) {
   const running = db.prepare(`SELECT id FROM jobs WHERE kind = 'research' AND target_id = ? AND status IN ('queued', 'running')`).get(personId);
   if (running) return running.id;
   getClient();
-  return createJob({ kind: 'research', targetId: personId, run: (ctx) => researchPerson(personId, ctx) });
+  checkBudget();
+  return createJob({ kind: 'research', targetId: personId, userId, run: (ctx) => researchPerson(personId, ctx) });
 }
 
 const RESEARCH_SYSTEM = `You are a careful genealogy researcher helping a family find records about their ancestors that they do not have yet.
@@ -460,7 +467,7 @@ async function researchPerson(personId, ctx) {
   const saved = [];
   ctx.progress(`Gathering what the family already knows about ${displayName(p)}`);
   const runner = getClient().beta.messages.toolRunner({
-    ...requestBase('high'),
+    ...requestBase('high', 'research'),
     max_tokens: 16000,
     max_iterations: 25,
     system: RESEARCH_SYSTEM,
@@ -475,11 +482,20 @@ async function researchPerson(personId, ctx) {
     }],
   });
   let last = null;
+  let stoppedForBudget = false;
   for await (const message of runner) {
+    recordUsage(message, { jobId: ctx.id, kind: 'research' });
     logToolCalls(message, ctx);
     last = message;
+    if (overBudget()) {
+      stoppedForBudget = true;
+      break;
+    }
   }
   if (!last) throw new Error('The AI did not answer.');
+  if (stoppedForBudget) {
+    return { report: `The search stopped early because this month's AI spending limit was reached. ${saved.length ? 'Anything it found before stopping is saved below.' : ''}`, saved };
+  }
   checkStop(last);
   return { report: textOf(last), saved };
 }
@@ -491,28 +507,30 @@ async function researchPerson(personId, ctx) {
 const VISITOR_CHAT_LIMIT = Number(process.env.VISITOR_CHAT_DAILY_LIMIT || 25);
 export const VISITORS_CAN_CHAT = ['1', 'true', 'yes'].includes(String(process.env.ASSISTANT_FOR_VISITORS || '').toLowerCase());
 
-function chatSystemPrompt(isEditor) {
+function chatSystemPrompt(family) {
   return `You are the family archive assistant on a private family history website. You help relatives explore their family tree and old documents, answer questions about their ancestors, and look for more records online.
 
 How to work:
 - The family tree and document list below are your starting point. Use search_archive to search inside the documents, read_document to read one in full, and get_person for everything about one person.
-- Use web_search and web_fetch to look for records online when it would help, for example obituaries, graves, census entries, old newspaper stories, immigration and military records.${isEditor ? ' When you find a record that very likely belongs to someone in the tree, save it with save_lead so the family can review it.' : ''}
+- Use web_search and web_fetch to look for records online when it would help, for example obituaries, graves, census entries, old newspaper stories, immigration and military records.${family ? ' When you find a record that very likely belongs to someone in the tree, save it with save_lead so the family can review it.' : ''}
 - Be honest about what is known for sure, what is likely, and what is a guess. Many people share names, so check dates and places before saying a record matches.
 - Write in plain, warm, everyday English. Keep answers fairly short unless asked for more.
 - When you mention someone from the tree, write it as [[person:ID|Name]], and a document as [[doc:ID|Title]], so the website can turn them into links. Example: [[person:12|Anna Kowalski]] wrote [[doc:40|a letter to her sister]] in 1931.
 - Some people are marked as living with private details. Do not try to find or share private details about living people.
 
 The family tree (each person has a # id):
-${familyIndex(isEditor) || '(no one has been added yet)'}
+${familyIndex(family) || '(no one has been added yet)'}
 
 Documents in the archive:
-${documentIndex(isEditor)}`;
+${documentIndex(family)}`;
 }
 
 // history: [{ role: 'user' | 'assistant', content: string }], last one from the user.
-export function queueChat(history, { isEditor }) {
-  if (!isEditor) {
-    if (!VISITORS_CAN_CHAT) throw httpError(403, 'Please sign in as a family editor to use the assistant.');
+// family is true for signed in family members who may use the AI; they see
+// private details and can save records. Otherwise it is a visitor.
+export function queueChat(history, { family, userId = null }) {
+  if (!family) {
+    if (!VISITORS_CAN_CHAT) throw httpError(403, 'Please sign in with your family account to use the assistant.');
     if (jobsToday('chat_visitor') >= VISITOR_CHAT_LIMIT) {
       throw httpError(429, 'The assistant has answered as many visitor questions as it can today. Please try again tomorrow.');
     }
@@ -531,33 +549,36 @@ export function queueChat(history, { isEditor }) {
   }
   while (messages.length && messages[0].role !== 'user') messages.shift();
   if (!messages.length || messages[messages.length - 1].role !== 'user') throw httpError(400, 'Please type a question.');
+  checkBudget();
   return createJob({
-    kind: isEditor ? 'chat' : 'chat_visitor',
+    kind: family ? 'chat' : 'chat_visitor',
+    userId,
     lane: 'interactive',
     input: { question: messages[messages.length - 1].content.slice(0, 500) },
-    run: (ctx) => chat(messages, { isEditor, ctx }),
+    run: (ctx) => chat(messages, { family, ctx }),
   });
 }
 
-async function chat(messages, { isEditor, ctx }) {
+async function chat(messages, { family, ctx }) {
   const saved = [];
   const tools = [
-    ...archiveTools({ isEditor, ctx }),
+    ...archiveTools({ seesPrivate: family, ctx }),
     { ...WEB_SEARCH, max_uses: 8 },
     { ...WEB_FETCH, max_uses: 6 },
   ];
-  if (isEditor) tools.push(makeSaveLeadTool({ jobId: ctx.id, ctx, saved }));
+  if (family) tools.push(makeSaveLeadTool({ jobId: ctx.id, ctx, saved }));
   ctx.progress('Thinking about your question');
   const runner = getClient().beta.messages.toolRunner({
-    ...requestBase('medium'),
+    ...requestBase('medium', 'research'),
     max_tokens: 16000,
     max_iterations: 15,
-    system: [{ type: 'text', text: chatSystemPrompt(isEditor), cache_control: { type: 'ephemeral' } }],
+    system: [{ type: 'text', text: chatSystemPrompt(family), cache_control: { type: 'ephemeral' } }],
     tools,
     messages,
   });
   let last = null;
   for await (const message of runner) {
+    recordUsage(message, { jobId: ctx.id, kind: family ? 'chat' : 'chat_visitor' });
     logToolCalls(message, ctx);
     last = message;
   }

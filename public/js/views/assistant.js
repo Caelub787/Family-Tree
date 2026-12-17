@@ -1,6 +1,6 @@
 import { api, watchJob } from '../api.js';
-import { isEditor, canChat, aiReady } from '../app.js';
-import { html, setHTML, $, $$, renderRichText, showError, plural } from '../ui.js';
+import { canUseAI, canChat, aiReady, isFamily } from '../app.js';
+import { html, setHTML, $, $$, renderRichText, showError, plural, icon } from '../ui.js';
 
 const KEY = 'assistant-chat';
 let controller = null;
@@ -28,8 +28,10 @@ function saveChat(messages) {
 export async function render(app) {
   if (!canChat()) {
     setHTML(app, html`<div class="page narrow"><h1>Ask the AI</h1>
-      <div class="notice">${aiReady() ? html`Please <a href="#/login">sign in as a family editor</a> to use the assistant.`
-        : 'The AI assistant is not set up on this site yet. Add an ANTHROPIC_API_KEY in the Render settings to turn it on.'}</div></div>`);
+      <div class="notice">${!aiReady()
+        ? 'The AI helper is not set up on this site yet. Whoever runs the site can add an ANTHROPIC_API_KEY in the Render settings to turn it on.'
+        : isFamily() ? 'An editor has not turned the AI on for family accounts yet. They can do that in Settings.'
+          : html`Please <a href="#/login">sign in</a> to use the AI helper.`}</div></div>`);
     return;
   }
   let messages = loadChat();
@@ -37,16 +39,16 @@ export async function render(app) {
     <div class="chat-page">
       <div class="chat-head">
         <div>
-          <h1>Ask the AI about the family</h1>
-          <p class="muted small">It can read every document in the archive, look things up in the tree, and search the web for records we do not have yet.
-            ${isEditor() ? 'Records it finds online are saved on the person\'s page for you to review.' : ''} It can make mistakes, so check anything important.</p>
+          <h1>Ask about the family</h1>
+          <p class="muted small">It can read every paper in the archive, look things up in the tree, and search the web for records we do not have yet.
+            ${canUseAI() ? 'Records it finds online get saved on that person\'s page.' : ''} It can make mistakes, so check anything important.</p>
         </div>
-        <button class="btn btn-small btn-ghost" id="clear-chat">Start over</button>
+        <button class="icon-btn" id="clear-chat" aria-label="Start over" title="Start over">${icon('refresh')}</button>
       </div>
       <div class="chat-log" id="chat-log"></div>
       <form class="chat-input" id="chat-form">
-        <textarea name="q" rows="2" placeholder="Ask anything, for example: What do we know about Great Grandma's parents?" required></textarea>
-        <button class="btn btn-primary" id="send-btn">Ask</button>
+        <textarea name="q" rows="1" placeholder="Ask anything..." enterkeyhint="send" required></textarea>
+        <button class="btn btn-primary" id="send-btn" aria-label="Send">${icon('send')}</button>
       </form>
     </div>`);
 
@@ -78,8 +80,13 @@ export async function render(app) {
   draw();
 
   const form = $('#chat-form');
-  form.elements.q.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+  const box = form.elements.q;
+  box.addEventListener('input', () => {
+    box.style.height = 'auto';
+    box.style.height = `${Math.min(box.scrollHeight + 2, 160)}px`;
+  });
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(hover: hover)').matches) {
       e.preventDefault();
       form.requestSubmit();
     }
@@ -95,6 +102,7 @@ export async function render(app) {
     const q = form.elements.q.value.trim();
     if (!q) return;
     form.elements.q.value = '';
+    form.elements.q.style.height = '';
     messages.push({ role: 'user', content: q });
     saveChat(messages);
     draw([]);
@@ -117,7 +125,6 @@ export async function render(app) {
       if ($('#chat-log')) {
         draw();
         btn.disabled = false;
-        form.elements.q.focus();
       }
     }
   };

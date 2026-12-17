@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import { Router } from 'express';
 import multer from 'multer';
 import { db } from '../db.js';
-import { UPLOAD_DIR, MAX_UPLOAD_MB, AI_ENABLED } from '../config.js';
-import { requireView, requireEditor } from '../auth.js';
+import { UPLOAD_DIR, MAX_UPLOAD_MB } from '../config.js';
+import { requireView, requireFamily } from '../auth.js';
+import { canEditDoc, canEditPerson, canUseAI } from '../services/permissions.js';
 import { httpError } from '../services/people.js';
 import {
   DOC_TYPES, cleanDocInput, shapeDoc, listDocuments, getDocument, linkPerson, titleFromFileName,
@@ -12,6 +13,7 @@ import {
   guessMime, newStoredName, processUpload, removeStoredFiles, uploadPath, thumbPath, viewPath, needsViewCopy,
 } from '../services/files.js';
 import { queueDocumentReading } from '../services/ai.js';
+import { overBudget, BUDGET_MESSAGE } from '../services/usage.js';
 
 const router = Router();
 
@@ -31,7 +33,7 @@ function idParam(value) {
 
 function mustGetDoc(id, req) {
   const d = getDocument(id);
-  if (!d || (d.is_private && !req.isEditor)) throw httpError(404, 'That document was not found.');
+  if (!d || (d.is_private && !req.isFamily)) throw httpError(404, 'That document was not found.');
   return d;
 }
 
@@ -51,16 +53,18 @@ router.get('/documents', requireView, (req, res) => {
     aiStatus: req.query.ai_status,
     limit: req.query.limit,
     offset: req.query.offset,
-    isEditor: req.isEditor,
+    isEditor: req.isFamily,
   }));
 });
 
 router.get('/documents/:id', requireView, (req, res) => {
   const d = mustGetDoc(idParam(req.params.id), req);
-  const prev = db.prepare(`SELECT id FROM documents WHERE id < ? ${req.isEditor ? '' : 'AND is_private = 0'} ORDER BY id DESC LIMIT 1`).get(d.id);
-  const next = db.prepare(`SELECT id FROM documents WHERE id > ? ${req.isEditor ? '' : 'AND is_private = 0'} ORDER BY id LIMIT 1`).get(d.id);
+  const prev = db.prepare(`SELECT id FROM documents WHERE id < ? ${req.isFamily ? '' : 'AND is_private = 0'} ORDER BY id DESC LIMIT 1`).get(d.id);
+  const next = db.prepare(`SELECT id FROM documents WHERE id > ? ${req.isFamily ? '' : 'AND is_private = 0'} ORDER BY id LIMIT 1`).get(d.id);
   res.json({
-    document: shapeDoc(d, { isEditor: req.isEditor, withPeople: true, full: true }),
+    document: shapeDoc(d, { isEditor: req.isFamily, withPeople: true, full: true }),
+    can_edit: canEditDoc(req, d),
+    uploaded_by: req.isFamily && d.uploaded_by ? db.prepare('SELECT display_name FROM users WHERE id = ?').get(d.uploaded_by)?.display_name || null : null,
     prev_id: prev?.id || null,
     next_id: next?.id || null,
   });
@@ -68,7 +72,7 @@ router.get('/documents/:id', requireView, (req, res) => {
 
 // Upload one or many files. Optional fields: doc_type, people (comma separated ids),
 // is_private, date_text, place, description, ai_read ("1" to have the AI read them).
-router.post('/documents', requireEditor, upload.array('files', 200), async (req, res) => {
+router.post('/documents', requireFamily, upload.array('files', 200), async (req, res) => {
   const files = req.files || [];
   if (!files.length) throw httpError(400, 'No files were received.');
   const peopleIds = String(req.body.people || '')
@@ -95,6 +99,7 @@ router.post('/documents', requireEditor, upload.array('files', 200), async (req,
       width: info.width,
       height: info.height,
       has_thumb: info.hasThumb ? 1 : 0,
+      uploaded_by: req.user?.id || null,
     };
     const cols = Object.keys(row);
     const id = Number(db.prepare(`INSERT INTO documents (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
@@ -103,16 +108,22 @@ router.post('/documents', requireEditor, upload.array('files', 200), async (req,
     created.push(id);
   }
   let queued = 0;
-  if (AI_ENABLED && ['1', 'true', 'on'].includes(String(req.body.ai_read))) {
+  let skipped = null;
+  if (canUseAI(req) && ['1', 'true', 'on'].includes(String(req.body.ai_read))) {
     const autoLink = ['1', 'true', 'on'].includes(String(req.body.ai_autolink ?? '1'));
-    for (const id of created) if (queueDocumentReading(id, { autoLink })) queued++;
+    for (const id of created) if (queueDocumentReading(id, { autoLink, userId: req.user?.id })) queued++;
+    if (!queued && overBudget()) skipped = BUDGET_MESSAGE;
   }
-  res.status(201).json({ ids: created, ai_queued: queued });
+  res.status(201).json({ ids: created, ai_queued: queued, ai_skipped: skipped });
 });
 
-router.put('/documents/:id', requireEditor, (req, res) => {
+function mustEditDoc(req, d) {
+  if (!canEditDoc(req, d)) throw httpError(403, 'Only an editor or whoever uploaded this can change it.');
+}
+
+router.put('/documents/:id', requireFamily, (req, res) => {
   const id = idParam(req.params.id);
-  mustGetDoc(id, req);
+  mustEditDoc(req, mustGetDoc(id, req));
   const data = cleanDocInput(req.body);
   const cols = Object.keys(data);
   if (cols.length) {
@@ -122,9 +133,10 @@ router.put('/documents/:id', requireEditor, (req, res) => {
   res.json({ ok: true });
 });
 
-router.delete('/documents/:id', requireEditor, (req, res) => {
+router.delete('/documents/:id', requireFamily, (req, res) => {
   const id = idParam(req.params.id);
   const d = mustGetDoc(id, req);
+  mustEditDoc(req, d);
   db.transaction(() => {
     db.prepare('UPDATE people SET photo_doc_id = NULL WHERE photo_doc_id = ?').run(id);
     db.prepare('DELETE FROM documents WHERE id = ?').run(id);
@@ -133,7 +145,8 @@ router.delete('/documents/:id', requireEditor, (req, res) => {
   res.json({ ok: true });
 });
 
-router.post('/documents/:id/people', requireEditor, (req, res) => {
+// Any family member can say who is in a photo or paper.
+router.post('/documents/:id/people', requireFamily, (req, res) => {
   const id = idParam(req.params.id);
   mustGetDoc(id, req);
   const ids = Array.isArray(req.body.person_ids) ? req.body.person_ids : [req.body.person_id];
@@ -145,9 +158,14 @@ router.post('/documents/:id/people', requireEditor, (req, res) => {
   res.json({ ok: true });
 });
 
-router.delete('/documents/:id/people/:personId', requireEditor, (req, res) => {
-  db.prepare('DELETE FROM document_people WHERE document_id = ? AND person_id = ?')
-    .run(idParam(req.params.id), idParam(req.params.personId));
+router.delete('/documents/:id/people/:personId', requireFamily, (req, res) => {
+  const d = mustGetDoc(idParam(req.params.id), req);
+  const personId = idParam(req.params.personId);
+  const person = db.prepare('SELECT * FROM people WHERE id = ?').get(personId);
+  if (!canEditDoc(req, d) && !canEditPerson(req, person)) {
+    throw httpError(403, 'Only an editor or whoever uploaded this can remove people from it.');
+  }
+  db.prepare('DELETE FROM document_people WHERE document_id = ? AND person_id = ?').run(d.id, personId);
   res.json({ ok: true });
 });
 

@@ -1,43 +1,53 @@
 import { api, uploadWithProgress } from '../api.js';
-import { aiReady } from '../app.js';
-import { html, setHTML, $, $$, personPicker, fileSize, showError, toast, plural, invalidatePeople } from '../ui.js';
+import { canUseAI, aiReady } from '../app.js';
+import { html, setHTML, $, $$, personPicker, showError, toast, plural, invalidatePeople, icon } from '../ui.js';
 
 const BATCH = 8;
+const ACCEPT = 'image/*,application/pdf,.pdf,.tif,.tiff,.heic,.txt,audio/*,video/*,.doc,.docx';
 
 export async function render(app, { query }) {
   const { types } = await api.get('/api/documents/types');
   const preset = query.get('person') ? [Number(query.get('person'))] : [];
   setHTML(app, html`
     <div class="page narrow">
-      <h1>Upload documents and photos</h1>
-      <p class="muted">Scans, phone photos of letters and clippings, PDFs, and even audio recordings all work.
-        Tip: for newspaper clippings and small writing, a close, sharp photo of just the part you want reads best.</p>
-      <label class="dropzone" id="dropzone">
-        <input type="file" id="file-input" multiple accept="image/*,application/pdf,.pdf,.tif,.tiff,.heic,.txt,audio/*,video/*,.doc,.docx">
-        <span class="dropzone-big">Drop files here</span>
-        <span class="muted">or click to choose them (you can pick many at once)</span>
-      </label>
+      <div class="page-head"><h1>Add papers and photos</h1></div>
+      <p class="muted">Snap a photo of a letter, clipping or old picture, or pick files you already have. Scans and PDFs work too.
+        For small writing, a close and sharp photo of just that part reads best.</p>
+      <div class="dropzone" id="dropzone">
+        <div class="upload-choices">
+          <label class="big-choice camera">
+            <input type="file" id="camera-input" accept="image/*" capture="environment">
+            ${icon('camera')}<span>Take a photo</span><span class="small">One page at a time</span>
+          </label>
+          <label class="big-choice">
+            <input type="file" id="file-input" multiple accept="${ACCEPT}">
+            ${icon('upload')}<span>Choose files</span><span class="small">Pick as many as you like<span class="drop-text">, or drop them here</span></span>
+          </label>
+        </div>
+      </div>
       <div id="file-list" class="file-list"></div>
 
-      <form class="form card-box" id="upload-form">
-        <h2>Details for these files</h2>
-        <p class="muted small">Everything here is optional and applies to all the files above. You can change each one later.</p>
-        <label>Who is in them or who are they about?<div id="people-picker"></div></label>
-        <div class="grid-3">
-          <label>Kind<select name="doc_type"><option value="">Work it out</option>
+      <form class="form card" id="upload-form" style="margin-top:14px">
+        <label>Who is in them?<div id="people-picker"></div>
+          <span class="hint">Pick everyone who shows up or is written about. You can add more later.</span></label>
+        <details class="more"><summary>More details</summary>
+          <label>Kind<select name="doc_type"><option value="">Work it out for me</option>
             ${Object.entries(types).map(([k, l]) => html`<option value="${k}">${l}</option>`)}</select></label>
-          <label>Date<input name="date_text" placeholder="About 1950"></label>
-          <label>Place<input name="place" placeholder="Town or country"></label>
-        </div>
-        <label>Notes<textarea name="description" rows="3" placeholder="Where these came from, who gave them to us..."></textarea></label>
-        <label class="check"><input type="checkbox" name="is_private"> Private: only signed in family editors can see these</label>
-        ${aiReady() ? html`
-          <label class="check"><input type="checkbox" name="ai_read" checked> Have the AI read them
-            <span class="muted small">(writes out the text, adds a summary, title and date, and suggests who is in them)</span></label>
-          <label class="check indent"><input type="checkbox" name="ai_autolink" checked> Let the AI link people it is sure about</label>`
-          : html`<p class="muted small">The AI reader is not set up yet, so files will be stored without transcriptions. You can have the AI read them later.</p>`}
-        <div class="form-actions">
-          <button class="btn btn-primary btn-big" id="upload-btn" disabled>Upload</button>
+          <div class="grid-2">
+            <label>Date<input name="date_text" placeholder="About 1950"></label>
+            <label>Place<input name="place" placeholder="Town or country"></label>
+          </div>
+          <label>Notes<textarea name="description" rows="3" placeholder="Where these came from, who gave them to us..."></textarea></label>
+          <label class="check"><input type="checkbox" name="is_private"><span>Private
+            <span class="hint">Only signed in family can see these.</span></span></label>
+        </details>
+        ${canUseAI() ? html`
+          <label class="check"><input type="checkbox" name="ai_read" checked><span>Have the AI read them
+            <span class="hint">It types out the words, adds a title, date and summary, and suggests who is in them.</span></span></label>
+          <label class="check indent"><input type="checkbox" name="ai_autolink" checked><span>Let it link people it is sure about</span></label>`
+          : aiReady() ? html`<p class="muted small">An editor can have the AI read these later.</p>` : ''}
+        <div class="sticky-submit">
+          <button class="btn btn-primary btn-big btn-block" id="upload-btn" disabled>Pick some files first</button>
         </div>
         <div id="upload-progress"></div>
       </form>
@@ -45,15 +55,14 @@ export async function render(app, { query }) {
 
   const picker = personPicker($('#people-picker'), { multiple: true, initial: preset, placeholder: 'Type a name...' });
   let files = [];
-  const input = $('#file-input');
   const drop = $('#dropzone');
 
   const drawFiles = () => {
     setHTML($('#file-list'), files.map((f, i) => html`
       <div class="file-item">
         ${f.type.startsWith('image/') && f.size < 25 * 1024 * 1024 ? html`<img data-preview="${i}" alt="">` : html`<span class="file-icon">📄</span>`}
-        <span class="file-name">${f.name}<span class="muted small">${fileSize(f.size)}</span></span>
-        <button type="button" class="icon-btn" data-remove="${i}" aria-label="Remove">✕</button>
+        <span class="file-name">${f.name}</span>
+        <button type="button" class="remove" data-remove="${i}" aria-label="Remove ${f.name}">${icon('x')}</button>
       </div>`));
     $$('[data-preview]').forEach((img) => {
       const url = URL.createObjectURL(files[Number(img.dataset.preview)]);
@@ -66,17 +75,20 @@ export async function render(app, { query }) {
         drawFiles();
       };
     });
-    $('#upload-btn').disabled = !files.length;
-    $('#upload-btn').textContent = files.length ? `Upload ${plural(files.length, 'file')}` : 'Upload';
+    const btn = $('#upload-btn');
+    btn.disabled = !files.length;
+    btn.textContent = files.length ? `Upload ${plural(files.length, 'file')}` : 'Pick some files first';
   };
   const addFiles = (list) => {
     files = files.concat([...list]);
     drawFiles();
   };
-  input.onchange = () => {
-    addFiles(input.files);
-    input.value = '';
-  };
+  for (const input of [$('#file-input'), $('#camera-input')]) {
+    input.onchange = () => {
+      addFiles(input.files);
+      input.value = '';
+    };
+  }
   ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => {
     e.preventDefault();
     drop.classList.add('over');
@@ -93,10 +105,12 @@ export async function render(app, { query }) {
     const form = e.target;
     const btn = $('#upload-btn');
     btn.disabled = true;
+    btn.textContent = 'Uploading...';
     const total = files.reduce((s, f) => s + f.size, 0);
     let sent = 0;
     const ids = [];
     let aiQueued = 0;
+    let aiSkipped = null;
     const progress = $('#upload-progress');
     try {
       for (let i = 0; i < files.length; i += BATCH) {
@@ -104,7 +118,7 @@ export async function render(app, { query }) {
         const fd = new FormData();
         for (const f of batch) fd.append('files', f, f.name);
         for (const [k, v] of new FormData(form)) if (v) fd.append(k, v);
-        if (!form.elements.ai_autolink?.checked) fd.set('ai_autolink', '0');
+        if (form.elements.ai_autolink && !form.elements.ai_autolink.checked) fd.set('ai_autolink', '0');
         fd.set('people', picker.getIds().join(','));
         const batchSize = batch.reduce((s, f) => s + f.size, 0);
         const result = await uploadWithProgress('/api/documents', fd, (frac) => {
@@ -114,17 +128,20 @@ export async function render(app, { query }) {
         sent += batchSize;
         ids.push(...result.ids);
         aiQueued += result.ai_queued || 0;
+        aiSkipped = aiSkipped || result.ai_skipped;
       }
       invalidatePeople();
       files = [];
       drawFiles();
       setHTML(progress, html`<div class="notice notice-success">
-        Uploaded ${plural(ids.length, 'file')}.
-        ${aiQueued ? html` The AI is reading ${aiQueued === 1 ? 'it' : 'them'} in the background; refresh the documents page in a few minutes to see the results.` : ''}
+        <strong>Uploaded ${plural(ids.length, 'file')}.</strong>
+        ${aiQueued ? html` The AI is reading ${aiQueued === 1 ? 'it' : 'them'} now. Check back in a few minutes to see what it found.` : ''}
+        ${aiSkipped ? html`<div class="small" style="margin-top:6px">${aiSkipped}</div>` : ''}
         <div class="form-actions left">
-          <a class="btn btn-small" href="#/documents?sort=newest">See them</a>
-          <a class="btn btn-small" href="#/document/${ids[0]}">Open the first one</a>
+          <a class="btn btn-small" href="#/document/${ids[0]}">Open ${ids.length === 1 ? 'it' : 'the first one'}</a>
+          <a class="btn btn-small btn-ghost" href="#/documents?sort=newest">See the archive</a>
         </div></div>`);
+      progress.scrollIntoView({ behavior: 'smooth', block: 'center' });
       toast('Upload finished.', 'success');
     } catch (err) {
       showError(err);

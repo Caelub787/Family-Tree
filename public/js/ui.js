@@ -41,6 +41,42 @@ export function setHTML(el, content) {
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
+/* ---------- Icons ---------- */
+
+const ICONS = {
+  tree: '<circle cx="12" cy="5" r="2.6"/><circle cx="5.5" cy="19" r="2.6"/><circle cx="18.5" cy="19" r="2.6"/><path d="M12 7.6V12M5.5 16.4V13a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v3.4"/>',
+  people: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.3c2 .8 3.5 2.8 3.5 5.7"/>',
+  archive: '<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/>',
+  sparkle: '<path d="M11 3.5l1.8 4.9 4.9 1.8-4.9 1.8L11 16.9l-1.8-4.9-4.9-1.8 4.9-1.8z"/><path d="M18.5 14.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>',
+  userPlus: '<circle cx="10" cy="8" r="4"/><path d="M2.5 21c0-4 3.4-7 7.5-7 1.5 0 2.9.4 4 1.1M19 14v6M16 17h6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+  upload: '<path d="M12 15V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  home: '<path d="M3 11l9-7 9 7M5 9.5V20h5v-6h4v6h5V9.5"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  right: '<path d="M9 6l6 6-6 6"/>',
+  left: '<path d="M15 6l-6 6 6 6"/>',
+  edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  target: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
+  send: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  trash: '<path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13"/>',
+  logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10"/>',
+  photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
+};
+
+export function icon(name, cls = '') {
+  return raw(`<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`);
+}
+
 /* ---------- Little bits of text ---------- */
 
 export function fileSize(bytes) {
@@ -55,6 +91,27 @@ export function plural(n, word, many = `${word}s`) {
 }
 
 export const SEX_LABEL = { M: 'Male', F: 'Female', U: 'Unknown' };
+
+export function cap(s) {
+  const t = String(s || '');
+  return t ? t[0].toUpperCase() + t.slice(1) : t;
+}
+
+// "grandmother" becomes "Your grandmother".
+export function yourRel(rel) {
+  if (!rel) return '';
+  if (rel === 'you') return 'This is you';
+  return `Your ${rel}`;
+}
+
+export function money(n) {
+  const v = Number(n || 0);
+  return v < 1 && v > 0 ? `$${v.toFixed(2)}` : `$${v.toFixed(2).replace(/\.00$/, '')}`;
+}
+
+export function isPhone() {
+  return window.matchMedia('(max-width: 959px)').matches;
+}
 
 /* ---------- Toasts ---------- */
 
@@ -75,8 +132,9 @@ export function showError(err) {
   toast(err?.message || String(err), 'error', 6000);
 }
 
-/* ---------- Modals ---------- */
+/* ---------- Modals and sheets ---------- */
 
+// On phones these slide up from the bottom. On bigger screens they sit in the middle.
 export function openModal({ title, body, wide = false, onMount, onClose }) {
   const root = document.getElementById('modal-root');
   const wrap = document.createElement('div');
@@ -85,16 +143,18 @@ export function openModal({ title, body, wide = false, onMount, onClose }) {
     <div class="modal ${wide ? 'modal-wide' : ''}" role="dialog" aria-modal="true" aria-label="${title}">
       <div class="modal-head">
         <h2>${title}</h2>
-        <button class="icon-btn" data-close aria-label="Close">✕</button>
+        <button class="icon-btn" data-close aria-label="Close">${icon('x')}</button>
       </div>
       <div class="modal-body">${body}</div>
     </div>`);
   root.appendChild(wrap);
+  document.body.style.overflow = 'hidden';
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
     wrap.remove();
+    if (!root.children.length) document.body.style.overflow = '';
     document.removeEventListener('keydown', onKey);
     onClose?.();
   };
@@ -106,19 +166,23 @@ export function openModal({ title, body, wide = false, onMount, onClose }) {
   $('[data-close]', wrap).addEventListener('click', close);
   const modal = $('.modal', wrap);
   onMount?.(modal, close);
-  setTimeout(() => $('input:not([type=hidden]):not([type=checkbox]), textarea, select', modal)?.focus(), 30);
+  // Only jump into the first box on computers. On phones it would pop the keyboard up over the form.
+  if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    setTimeout(() => $('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, select', modal)?.focus(), 30);
+  }
   return { el: modal, close };
 }
 
 export function closeAllModals() {
   document.getElementById('modal-root').innerHTML = '';
+  document.body.style.overflow = '';
 }
 
-export function confirmDialog(message, { okText = 'Yes, go ahead', danger = false } = {}) {
+export function confirmDialog(message, { okText = 'Yes, go ahead', danger = false, title = 'Are you sure?' } = {}) {
   return new Promise((resolve) => {
     let answer = false;
     openModal({
-      title: 'Please confirm',
+      title,
       body: html`<p>${message}</p>
         <div class="form-actions">
           <button class="btn" data-no>Cancel</button>
@@ -133,6 +197,28 @@ export function confirmDialog(message, { okText = 'Yes, go ahead', danger = fals
       },
       onClose: () => resolve(answer),
     });
+  });
+}
+
+// A list of big buttons, like the menu behind the + button.
+// actions: [{ icon, title, sub, href, onClick, clay }]
+export function actionSheet(title, actions) {
+  openModal({
+    title,
+    body: html`<div class="sheet-actions">${actions.map((a, i) => html`
+      ${a.href ? raw(`<a class="sheet-action" href="${esc(a.href)}" data-i="${i}">`) : raw(`<button type="button" class="sheet-action" data-i="${i}">`)}
+        <span class="ico ${a.clay ? 'clay' : ''}">${icon(a.icon)}</span>
+        <span><strong>${a.title}</strong>${a.sub ? html`<span class="muted small">${a.sub}</span>` : ''}</span>
+      ${raw(a.href ? '</a>' : '</button>')}`)}</div>`,
+    onMount(el, close) {
+      $$('[data-i]', el).forEach((b) => {
+        b.addEventListener('click', () => {
+          const a = actions[Number(b.dataset.i)];
+          close();
+          a.onClick?.();
+        });
+      });
+    },
   });
 }
 
@@ -152,11 +238,11 @@ export function formData(form) {
 export function busy(button, on, text = 'Working...') {
   if (!button) return;
   if (on) {
-    button.dataset.label = button.textContent;
+    button.dataset.label = button.innerHTML;
     button.textContent = text;
     button.disabled = true;
   } else {
-    button.textContent = button.dataset.label || button.textContent;
+    if (button.dataset.label) button.innerHTML = button.dataset.label;
     button.disabled = false;
   }
 }
@@ -172,14 +258,16 @@ export function invalidatePeople() {
   peopleCache = null;
 }
 
-// A search box that lets you choose a person from the tree.
-// Returns { getIds(), clear() }. With multiple: true, chosen people show as chips.
-export function personPicker(container, { multiple = false, exclude = [], placeholder = 'Type a name...', onPick, initial = [] } = {}) {
+// A search box for choosing a person from the tree.
+// Returns { getIds(), clear(), set(id) }. With multiple: true, chosen people show as chips.
+export function personPicker(container, {
+  multiple = false, exclude = [], placeholder = 'Type a name...', onPick, initial = [], filter = null, emptyText = '',
+} = {}) {
   setHTML(container, html`
     <div class="picker">
-      <div class="picker-chips"></div>
-      <input type="text" class="picker-input" placeholder="${placeholder}" autocomplete="off">
+      <input type="text" class="picker-input" placeholder="${placeholder}" autocomplete="off" enterkeyhint="search">
       <div class="picker-list" hidden></div>
+      <div class="picker-chips"></div>
     </div>`);
   const input = $('.picker-input', container);
   const list = $('.picker-list', container);
@@ -187,8 +275,9 @@ export function personPicker(container, { multiple = false, exclude = [], placeh
   let chosen = [...initial];
   let people = [];
   getPeopleList().then((p) => {
-    people = p;
+    people = filter ? p.filter(filter) : p;
     drawChips();
+    if (!multiple && chosen.length) input.value = people.find((x) => x.id === chosen[0])?.full_name || '';
   });
 
   function drawChips() {
@@ -209,18 +298,21 @@ export function personPicker(container, { multiple = false, exclude = [], placeh
     const q = input.value.trim().toLowerCase();
     const matches = people
       .filter((p) => !exclude.includes(p.id) && !chosen.includes(p.id))
-      .filter((p) => !q || `${p.full_name} ${p.display_name}`.toLowerCase().includes(q))
+      .filter((p) => !q || `${p.full_name} ${p.display_name} ${p.maiden_name || ''}`.toLowerCase().includes(q))
       .slice(0, 30);
     if (!matches.length) {
-      setHTML(list, html`<div class="picker-empty">${people.length ? 'No one matches that name.' : 'No people in the tree yet.'}</div>`);
+      setHTML(list, html`<div class="picker-empty">${people.length ? 'No one matches that name.' : (emptyText || 'No people in the tree yet.')}</div>`);
     } else {
       setHTML(list, matches.map((p) => html`<button type="button" class="picker-item" data-id="${p.id}">
-        <strong>${p.full_name}</strong> <span class="muted">${p.life_span}</span></button>`));
+        ${avatar(p, 'xs')}
+        <span class="row-text"><span class="row-title">${p.full_name}</span>
+          <span class="row-sub">${[p.relationship && p.relationship !== 'you' ? `Your ${p.relationship}` : '', p.life_span].filter(Boolean).join(' · ')}</span></span>
+      </button>`));
     }
     list.hidden = false;
     $$('.picker-item', list).forEach((b) => {
-      b.onmousedown = (e) => {
-        e.preventDefault();
+      b.onmousedown = (e) => e.preventDefault();
+      b.onclick = () => {
         const id = Number(b.dataset.id);
         if (multiple) {
           chosen.push(id);
@@ -231,6 +323,7 @@ export function personPicker(container, { multiple = false, exclude = [], placeh
           chosen = [id];
           input.value = people.find((p) => p.id === id)?.full_name || '';
           list.hidden = true;
+          input.blur();
         }
         onPick?.(id);
       };
@@ -242,7 +335,7 @@ export function personPicker(container, { multiple = false, exclude = [], placeh
     if (!multiple) chosen = [];
     drawList();
   });
-  input.addEventListener('blur', () => setTimeout(() => (list.hidden = true), 150));
+  input.addEventListener('blur', () => setTimeout(() => (list.hidden = true), 200));
   return {
     getIds: () => [...chosen],
     clear() {
@@ -285,7 +378,7 @@ export function renderRichText(text) {
   return raw(out.join(''));
 }
 
-/* ---------- Document thumbnails ---------- */
+/* ---------- Documents ---------- */
 
 const TYPE_ICON = {
   photo: '🖼️', letter: '✉️', newspaper: '📰', certificate: '📜', record: '📋', military: '🎖️',
@@ -297,29 +390,49 @@ export function docIcon(type) {
 }
 
 export function docCard(d, { showPeople = true } = {}) {
+  const sub = showPeople && d.people?.length ? d.people.map((p) => p.name).join(', ') : [d.doc_type_label, d.date_text].filter(Boolean).join(' · ');
   return html`
     <a class="doc-card" href="#/document/${d.id}">
       <div class="doc-thumb">
         ${d.thumb_url ? html`<img src="${d.thumb_url}" alt="" loading="lazy">` : html`<span class="doc-icon">${docIcon(d.doc_type)}</span>`}
-        ${d.is_private ? html`<span class="badge badge-private" title="Only family editors can see this">Private</span>` : ''}
+        ${d.is_private ? html`<span class="badge badge-private" title="Only signed in family can see this">Private</span>` : ''}
         ${d.ai_status === 'running' || d.ai_status === 'queued' ? html`<span class="badge badge-ai">AI reading</span>` : ''}
       </div>
       <div class="doc-meta">
         <div class="doc-title">${d.title}</div>
-        <div class="muted small">${d.doc_type_label}${d.date_text ? html` · ${d.date_text}` : ''}</div>
-        ${showPeople && d.people?.length ? html`<div class="muted small doc-people">${d.people.map((p) => p.name).join(', ')}</div>` : ''}
+        <div class="doc-sub">${sub}</div>
       </div>
     </a>`;
 }
 
-export function avatar(p, size = 'md') {
-  const initials = (p.display_name || '?').split(' ').map((w) => w[0]).filter(Boolean).slice(0, 2).join('');
-  return p.photo_url
-    ? html`<img class="avatar avatar-${size}" src="${p.photo_url}" alt="">`
-    : html`<span class="avatar avatar-${size} avatar-${p.sex || 'U'}">${initials}</span>`;
+/* ---------- People ---------- */
+
+function initialsOf(name) {
+  return String(name || '?').split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || '?';
 }
 
-export function personChip(p) {
-  return html`<a class="person-chip" href="#/person/${p.id}">${avatar(p, 'sm')}<span><strong>${p.display_name}</strong>
-    ${p.life_span ? html`<span class="muted small">${p.life_span}</span>` : ''}</span></a>`;
+export function tint(name) {
+  let h = 0;
+  for (const ch of String(name || '')) h = (h * 31 + ch.codePointAt(0)) % 9973;
+  return `avatar-c${h % 6}`;
+}
+
+export function avatar(p, size = 'md') {
+  const name = p.display_name || p.name || '';
+  return p.photo_url
+    ? html`<img class="avatar avatar-${size}" src="${p.photo_url}" alt="">`
+    : html`<span class="avatar avatar-${size} ${tint(name)}">${initialsOf(name)}</span>`;
+}
+
+// One tappable line for a person: photo, name, and a second line.
+export function personRow(p, { sub, end, href = `#/person/${p.id}`, tag = 'a', attrs = '' } = {}) {
+  const second = sub ?? [p.life_span, p.birth_place].filter(Boolean).join(' · ');
+  const rel = p.relationship && p.relationship !== 'you' ? html`<span class="pill">${p.relationship}</span>` : '';
+  const me = p.is_me || p.relationship === 'you' ? html`<span class="pill pill-green">You</span>` : '';
+  const open = tag === 'a' ? raw(`<a class="row ${p.is_me ? 'is-me' : ''}" href="${esc(href)}" ${attrs}>`) : raw(`<button type="button" class="row" ${attrs}>`);
+  return html`${open}
+    ${avatar(p, 'sm')}
+    <span class="row-text"><span class="row-title">${p.full_name || p.display_name}</span>${second ? html`<span class="row-sub">${second}</span>` : ''}</span>
+    <span class="row-end">${end ?? html`${me}${rel}${icon('right')}`}</span>
+  ${raw(tag === 'a' ? '</a>' : '</button>')}`;
 }
