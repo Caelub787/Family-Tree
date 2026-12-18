@@ -1,11 +1,11 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
-import { db, setSetting } from '../db.js';
+import { db, setSetting, parseJSON } from '../db.js';
 import {
   requireAccount, requireEditor, publicUser, signInUser, hashPassword, checkPassword, checkNewPassword, joinCode,
 } from '../auth.js';
-import { getPerson, shapePerson, httpError, displayName } from '../services/people.js';
-import { placeUser, claimPerson } from '../services/placement.js';
+import { getPerson, shapePerson, httpError, displayName, couldBeLiving } from '../services/people.js';
+import { placeUser, claimPerson, markLiving } from '../services/placement.js';
 
 const router = Router();
 
@@ -25,20 +25,25 @@ function friendlyCode() {
 }
 
 // Living people with no account yet whose name looks like the new member's.
+const fold = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
 function claimSuggestions(user) {
-  const words = user.display_name.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(user.display_name).split(/\s+/).filter(Boolean);
   if (!words.length) return [];
-  const rows = db.prepare(`SELECT p.* FROM people p WHERE p.living = 1
-    AND NOT EXISTS (SELECT 1 FROM users u WHERE u.person_id = p.id)`).all();
+  // Anyone who could still be living, even if marked as passed away by mistake.
+  const rows = db.prepare(`SELECT p.* FROM people p
+    WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.person_id = p.id)`).all().filter(couldBeLiving);
   return rows
     .map((p) => {
-      const first = (p.first_name || '').toLowerCase();
-      const last = (p.last_name || '').toLowerCase();
-      const nick = (p.nickname || '').toLowerCase();
+      const first = fold(p.first_name);
+      const nick = fold(p.nickname);
+      // Any last name they've had: married, maiden or another name.
+      const lasts = new Set([p.last_name, p.maiden_name, ...parseJSON(p.other_names, []).map((n) => n?.name)]
+        .flatMap((n) => fold(n).split(/\s+/)).filter(Boolean));
       let score = 0;
       if (first && first === words[0]) score += 2;
       if (nick && nick === words[0]) score += 2;
-      if (last && words.slice(1).includes(last)) score += 1;
+      if (words.slice(1).some((w) => lasts.has(w))) score += 1;
       return { p, score };
     })
     .filter((x) => x.score >= 2)
@@ -133,6 +138,7 @@ router.put('/users/:id', requireEditor, (req, res) => {
       const owner = db.prepare('SELECT id FROM users WHERE person_id = ?').get(pid);
       if (owner && owner.id !== id) throw httpError(409, 'Another account is already linked to that person.');
       db.prepare('UPDATE users SET person_id = ? WHERE id = ?').run(pid, id);
+      if (couldBeLiving(getPerson(pid))) markLiving(pid);
     } else {
       db.prepare('UPDATE users SET person_id = NULL WHERE id = ?').run(id);
     }

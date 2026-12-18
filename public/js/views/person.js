@@ -46,7 +46,7 @@ export async function render(app, { params, query }) {
   const editor = isEditor();
   const family = isFamily();
   const user = me();
-  const canClaim = !!user && !user.person_id && p.living && !detail.account_name;
+  const canClaim = !!user && !user.person_id && (p.living || detail.could_be_living) && !detail.account_name;
   const fact = (label, value, key) => (value ? html`<dt>${label}</dt><dd>${value}${byNote(by[key])}</dd>` : '');
   // Places open in the phone's map app.
   const placeFact = (label, value, key) => (value ? html`<dt>${label}</dt><dd><a class="place-link" href="${mapUrl(value)}" target="_blank" rel="noopener">${value}</a>${byNote(by[key])}</dd>` : '');
@@ -121,6 +121,12 @@ export async function render(app, { params, query }) {
       </div>
 
       ${p.details_hidden ? html`<div class="notice">This person is living, so their details are only shown to signed in family.</div>` : ''}
+      ${detail.maybe_still_living ? html`<div class="notice notice-ask">
+        <p><strong>Is ${p.display_name} still living?</strong> They're marked as passed away, but there's no date or place of death.
+          While they're marked that way, anyone can see their details, and they can't find themselves when they join.</p>
+        <div class="action-row"><button class="btn btn-small btn-primary" data-act="still-living">${icon('check')} Yes, still living</button>
+          <button class="btn btn-small" data-act="edit">No, add when they died</button></div>
+      </div>` : ''}
       ${editor ? maybeSameCard(detail.maybe_same) : ''}
 
       <div class="person-grid">
@@ -248,7 +254,19 @@ function wire(app, detail) {
     const el = $(sel, app);
     if (el) el.onclick = fn;
   };
-  on('[data-act=edit]', () => editPersonModal(p, { onSaved: rerender }));
+  $$('[data-act=edit]', app).forEach((b) => {
+    b.onclick = () => editPersonModal(p, { onSaved: rerender });
+  });
+  on('[data-act=still-living]', async () => {
+    try {
+      await api.put(`/api/people/${p.id}`, { living: true });
+      invalidatePeople();
+      toast(`${p.display_name} is marked as living. Their details are private again.`, 'success');
+      rerender();
+    } catch (err) {
+      showError(err);
+    }
+  });
   on('[data-act=relative]', () => addRelativeModal(detail, { onSaved: rerender }));
   on('[data-act=double]', () => findDoubleModal(p, { onDone: rerender }));
   wireMaybeSame(app, p.id, rerender);

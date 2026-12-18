@@ -84,7 +84,7 @@ export async function render(app) {
         node.partners = d.partners || [];
         node.full = node.relation === 'parent' && d.parents.length >= 2;
         if (i === st.nodes.length - 1) {
-          node.options = node.options.filter((p) => p.living && !byId.get(p.id)?.has_account);
+          node.options = node.options.filter((p) => (p.maybe_living ?? p.living) && !byId.get(p.id)?.has_account);
         }
       }
       if (node.choice === 'existing' && !node.options.some((o) => o.id === node.personId)) {
@@ -184,7 +184,8 @@ export async function render(app) {
       <p class="muted">First, are you already on it? Someone in the family may have added you before.</p>
       ${mine.suggestions.length ? html`<h3>Is one of these you?</h3>
         <div class="choice-list">${mine.suggestions.map((p) => personChoice(p, false, `data-claim="${p.id}"`))}</div>` : ''}
-      <label class="field" style="margin-top:14px">Search for yourself<div id="self-picker"></div></label>
+      <label class="field" style="margin-top:14px">Search for yourself<div id="self-picker"></div>
+        <span class="hint">Not showing up? Try just your first name. You might be on the tree under a maiden or married name.</span></label>
       <div class="form-actions"><button class="btn btn-clay btn-big btn-block" id="not-yet">I'm not on it yet</button></div>`;
   }
 
@@ -337,10 +338,17 @@ export async function render(app) {
       });
       personPicker($('#self-picker', root), {
         placeholder: 'Type your name...',
-        filter: (p) => p.living && !p.has_account,
+        // Anyone who could be living, even if marked as passed away by mistake.
+        // People someone already signed in as show too, so it's clear why they can't be picked.
+        filter: (p) => p.maybe_living ?? p.living,
+        note: (p) => (p.has_account ? 'Someone already signed in as them' : ''),
         emptyText: 'No living people on the tree yet.',
         onPick: async (id) => {
           const p = byId.get(id);
+          if (p.has_account) {
+            showError(new Error(`Someone already signed in as ${p.display_name}. If that wasn't you, a family editor can unlink it in Settings, under Family accounts.`));
+            return;
+          }
           if (await confirmDialog(`Are you ${p.full_name}?`, { okText: 'Yes, that is me', title: 'Is this you?' })) claim(id);
         },
       });

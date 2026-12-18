@@ -166,6 +166,25 @@ export function shapePerson(p, seesPrivate) {
   return base;
 }
 
+// Living, or nothing says they died: no death date or place, no burial, and
+// not born too long ago. Used so someone marked as passed away by mistake can
+// still find and sign in as themselves.
+export function couldBeLiving(p) {
+  if (!p) return false;
+  if (p.living) return true;
+  if (p.death_date || p.death_place || p.burial_place) return false;
+  const born = extractYear(p.birth_date);
+  return !born || born > new Date().getFullYear() - 110;
+}
+
+// Marked as passed away, but born recently enough and with nothing saying
+// they died. Worth asking an editor about.
+export function looksLiving(p) {
+  if (!p || p.living || p.death_date || p.death_place || p.burial_place) return false;
+  const born = extractYear(p.birth_date);
+  return !!born && born > new Date().getFullYear() - 90;
+}
+
 export function photoUrl(p, seesPrivate) {
   // Living people's faces are only shown to signed in family.
   if (p.avatar_file) return p.living && !seesPrivate ? null : `/files/avatar/${p.avatar_file}`;

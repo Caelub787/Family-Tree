@@ -130,6 +130,8 @@ function personFromIndi(r, notes) {
     },
     famc,
     uids,
+    born: birthYear || null,
+    died: hasDeath || !!value(r, 'BURI', 'PLAC') || !!child(r, 'BURI'),
   };
 }
 
@@ -190,6 +192,20 @@ function importFile({ name, text }, userId) {
         rel.get(k).parents.add(p);
         rel.get(p).children.add(k);
       }
+    }
+  }
+  // Living people often have no birthday in the file, which used to make them
+  // count as passed away: their details showed to everyone and they couldn't
+  // find themselves when they joined. Guess from their family instead: young
+  // kids, parents, partners or brothers and sisters mean they're likely living.
+  const now = new Date().getFullYear();
+  const youngAfter = (ids, year) => [...ids].some((y) => (people.get(y).born || 0) > year);
+  for (const [x, p] of people) {
+    if (p.data.living || p.died || p.born) continue;
+    const r = rel.get(x);
+    const sibs = new Set([...r.parents].flatMap((par) => [...rel.get(par).children]).filter((y) => y !== x));
+    if (youngAfter(r.children, now - 70) || youngAfter(r.parents, now - 100) || youngAfter(r.partners, now - 95) || youngAfter(sibs, now - 95)) {
+      p.data.living = 1;
     }
   }
   const fileRel = (x) => {

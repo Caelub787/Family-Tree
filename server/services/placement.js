@@ -4,7 +4,7 @@
 // Anyone missing along the way gets added.
 import { db, getSetting, setSetting } from '../db.js';
 import {
-  cleanPersonInput, getPerson, parentsOf, addParent, addPartner, httpError, displayName,
+  cleanPersonInput, getPerson, parentsOf, addParent, addPartner, httpError, displayName, couldBeLiving,
 } from './people.js';
 
 export const STEP_RELATIONS = ['child', 'parent', 'sibling', 'partner'];
@@ -109,7 +109,7 @@ export function placeUser(user, body = {}) {
           throw httpError(400, `${displayName(p)} is not listed as ${displayName(getPerson(cur))}'s ${RELATION_WORD[relation]}.`);
         }
         if (last) {
-          if (!p.living) throw httpError(400, `${displayName(p)} is not marked as living, so you cannot sign in as them.`);
+          if (!couldBeLiving(p)) throw httpError(400, `${displayName(p)} has a date or place of death on the tree, so you cannot sign in as them. Ask a family editor to check their details.`);
           const owner = db.prepare('SELECT id FROM users WHERE person_id = ?').get(id);
           if (owner && owner.id !== user.id) throw httpError(409, `Someone else already signed in as ${displayName(p)}.`);
         }
@@ -127,6 +127,7 @@ export function placeUser(user, body = {}) {
       if (last) meId = id;
     });
     db.prepare('UPDATE users SET person_id = ? WHERE id = ?').run(meId, user.id);
+    markLiving(meId);
     return { person_id: meId, created };
   })();
 }
@@ -137,8 +138,19 @@ export function claimPerson(user, personId) {
   if (user.person_id && user.person_id !== personId && getPerson(user.person_id)) {
     throw httpError(400, 'You are already on the tree as someone else.');
   }
-  if (!p.living && user.role !== 'editor') throw httpError(400, `${displayName(p)} is not marked as living, so you cannot sign in as them.`);
+  if (!couldBeLiving(p) && user.role !== 'editor') {
+    throw httpError(400, `${displayName(p)} has a date or place of death on the tree, so you cannot sign in as them. Ask a family editor to check their details.`);
+  }
   const owner = db.prepare('SELECT id FROM users WHERE person_id = ?').get(personId);
-  if (owner && owner.id !== user.id) throw httpError(409, `Someone else already signed in as ${displayName(p)}.`);
+  if (owner && owner.id !== user.id) {
+    throw httpError(409, `Someone else already signed in as ${displayName(p)}. If that wasn't you, a family editor can unlink it in Settings, under Family accounts.`);
+  }
   db.prepare('UPDATE users SET person_id = ? WHERE id = ?').run(personId, user.id);
+  if (couldBeLiving(p)) markLiving(personId);
+}
+
+// Someone signing in as a person is clearly still living. Fixes people marked
+// as passed away by mistake, so their private details stay private.
+export function markLiving(personId) {
+  db.prepare('UPDATE people SET living = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND living = 0').run(personId);
 }

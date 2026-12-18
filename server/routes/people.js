@@ -9,7 +9,7 @@ import { requireView, requireEditor, requireFamily } from '../auth.js';
 import {
   cleanPersonInput, shapePerson, getPerson, parentsOf, childrenOf, partnersOf, siblingsOf,
   addParent, addPartner, httpError, treeData, displayName, cleanPartnership, setParentKind, PARENT_KINDS,
-  setParentGuess, cleanGuess, parentHints, skipParentHint,
+  setParentGuess, cleanGuess, parentHints, skipParentHint, couldBeLiving, looksLiving,
 } from '../services/people.js';
 import { listDocuments } from '../services/documents.js';
 import { relationsTo } from '../services/kinship.js';
@@ -68,7 +68,7 @@ router.get('/people', requireView, (req, res) => {
         id: s.id, display_name: s.display_name, full_name: s.full_name, life_span: s.life_span, sex: s.sex,
         last_name: s.last_name, maiden_name: s.maiden_name, birth_place: s.birth_place, photo_url: s.photo_url,
         aka: s.details_hidden ? '' : [s.nickname, ...s.other_names.map((n) => n.name)].filter(Boolean).join(' · '),
-        living: !!p.living, doc_count: counts.get(p.id) || 0, has_account: req.isFamily ? claimed.has(p.id) : undefined,
+        living: !!p.living, maybe_living: couldBeLiving(p), doc_count: counts.get(p.id) || 0, has_account: req.isFamily ? claimed.has(p.id) : undefined,
         relationship: rel, is_me: p.id === myPersonId(req),
       };
     }),
@@ -83,7 +83,7 @@ router.get('/people/:id', requireView, (req, res) => {
     const s = shapePerson(x, req.isFamily);
     return {
       id: s.id, display_name: s.display_name, life_span: s.life_span, sex: s.sex, photo_url: s.photo_url,
-      living: !!x.living, relationship: relTo(x.id), link_kind: x.link_kind || undefined,
+      living: !!x.living, maybe_living: couldBeLiving(x), relationship: relTo(x.id), link_kind: x.link_kind || undefined,
       guess: !!x.link_guess, guess_note: x.link_guess && req.isFamily ? x.link_guess_note || '' : '',
     };
   };
@@ -116,6 +116,9 @@ router.get('/people/:id', requireView, (req, res) => {
     added_by: addedBy?.display_name || null,
     can_edit: canEditPerson(req, p),
     can_delete: canDeletePerson(req, p),
+    // Marked as passed away, but nothing says they died. The page asks about it.
+    maybe_still_living: req.isFamily && canEditPerson(req, p) ? looksLiving(p) : false,
+    could_be_living: couldBeLiving(p),
     parents: parentsOf(id).map(shape),
     partners,
     children: childrenOf(id).map(shape),

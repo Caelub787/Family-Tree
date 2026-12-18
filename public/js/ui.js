@@ -377,10 +377,29 @@ export function invalidatePeople() {
   peopleCache = null;
 }
 
+const foldText = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const words = (s) => foldText(s).split(/[\s,()·."'-]+/).filter(Boolean);
+
+// How well a typed search fits someone. 2: every word starts one of their
+// names (or the text is in their name as typed). 1: some words do, like the
+// right first name with a different last name (married or maiden). 0: no.
+export function nameMatch(p, query) {
+  const q = foldText(query).trim();
+  if (!q) return 2;
+  const hay = `${p.full_name || ''} ${p.display_name || ''} ${p.maiden_name || ''} ${p.aka || ''}`;
+  if (foldText(hay).includes(q)) return 2;
+  const mine = words(hay);
+  const typed = words(q);
+  const hits = typed.filter((w) => mine.some((m) => m.startsWith(w))).length;
+  if (hits === typed.length) return 2;
+  return hits && typed.length > 1 ? 1 : 0;
+}
+
 // A search box for choosing a person from the tree.
 // Returns { getIds(), clear(), set(id) }. With multiple: true, chosen people show as chips.
 export function personPicker(container, {
   multiple = false, exclude = [], placeholder = 'Type a name...', onPick, initial = [], filter = null, emptyText = '',
+  note = null,
 } = {}) {
   setHTML(container, html`
     <div class="picker">
@@ -414,18 +433,20 @@ export function personPicker(container, {
   }
 
   function drawList() {
-    const q = input.value.trim().toLowerCase();
-    const matches = people
+    const q = input.value.trim();
+    // Best matches first, then close ones (right first name, other last name).
+    const scored = people
       .filter((p) => !exclude.includes(p.id) && !chosen.includes(p.id))
-      .filter((p) => !q || `${p.full_name} ${p.display_name} ${p.maiden_name || ''} ${p.aka || ''}`.toLowerCase().includes(q))
-      .slice(0, 30);
+      .map((p) => ({ p, s: nameMatch(p, q) }))
+      .filter((x) => x.s > 0);
+    const matches = [...scored.filter((x) => x.s === 2), ...scored.filter((x) => x.s === 1)].map((x) => x.p).slice(0, 30);
     if (!matches.length) {
       setHTML(list, html`<div class="picker-empty">${people.length ? 'No one matches that name.' : (emptyText || 'No people in the tree yet.')}</div>`);
     } else {
       setHTML(list, matches.map((p) => html`<button type="button" class="picker-item" data-id="${p.id}">
         ${avatar(p, 'xs')}
         <span class="row-text"><span class="row-title">${p.full_name}</span>
-          <span class="row-sub">${[p.relationship && p.relationship !== 'you' ? `Your ${p.relationship}` : '', p.life_span].filter(Boolean).join(' · ')}</span></span>
+          <span class="row-sub">${[p.relationship && p.relationship !== 'you' ? `Your ${p.relationship}` : '', p.life_span, note?.(p)].filter(Boolean).join(' · ')}</span></span>
       </button>`));
     }
     list.hidden = false;

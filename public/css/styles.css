@@ -384,6 +384,8 @@ body.typing .app-nudge { display: none; }
 .hint-kid input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
 .hint-kid .row-text { display: grid; }
 .hint-kid .row-sub { font-size: 0.8rem; color: var(--muted); }
+.notice-ask p { margin: 0 0 10px; }
+.notice-ask .action-row { margin: 0; }
 .notice { background: #f6f3fd; border: 1px solid var(--lav-line); border-radius: 14px; padding: 12px 14px; margin: 12px 0; }
 .notice-error { background: var(--danger-soft); border-color: #f0c5cd; }
 .notice-success { background: #e3f3f7; border-color: #b3dce6; }
