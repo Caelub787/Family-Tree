@@ -18,6 +18,7 @@ import { liveSettingsChanged } from './live.js';
 import { installDatePickers } from './datefield.js';
 import { installPlacePickers } from './placefield.js';
 import { startInstallWatch } from './install.js';
+import { pageEntering, loadingBar } from './motion.js';
 
 export const state = { settings: null };
 
@@ -262,8 +263,14 @@ export async function route() {
   app.className = `app app-${found.nav}${found.view === treeView ? ' app-tree' : ''}`;
   if (found.view === assistantView) app.classList.add('app-assistant');
   const key = `${path}?${queryString || ''}`;
-  if (key !== currentKey) window.scrollTo(0, 0);
+  const moved = key !== currentKey;
+  if (moved) window.scrollTo(0, 0);
   currentKey = key;
+  // A new page eases in. A live update redrawing this page doesn't.
+  if (moved) {
+    pageEntering(app);
+    loadingBar(true);
+  }
   try {
     cleanup = await found.view.render(app, { params: match ? match.slice(1) : [], query, path });
   } catch (err) {
@@ -274,6 +281,10 @@ export async function route() {
         ${needsSignIn ? html`<a class="btn btn-primary" href="#/login">Sign in</a>` : ''}
         <a class="btn" href="#/">Back to the family tree</a>
       </div></div>`);
+  }
+  if (moved) {
+    loadingBar(false);
+    pageEntering(app);
   }
 }
 

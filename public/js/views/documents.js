@@ -23,6 +23,7 @@ export async function render(app, { query }) {
       <div class="page-head">
         <h1>Archive</h1>
         ${isFamily() ? html`<a class="btn btn-clay btn-small" href="#/upload">${icon('camera')} Add papers</a>` : ''}
+        <p class="page-sub">Letters, photos, clippings and everything else the family has kept.</p>
       </div>
       ${unsorted && !f.filter ? html`<div class="notice notice-who">
         <span class="who-mark">?</span>
@@ -127,7 +128,7 @@ export async function render(app, { query }) {
     if (!loaded.length) {
       const filtered = f.q || f.type || f.person || f.filter;
       setHTML($('#doc-count'), f.filter && !f.q && !f.type && !f.person ? 'Everything has names. Nice work!'
-        : filtered ? 'Nothing matches that.' : html`Nothing here yet.${isFamily() ? html` <a href="#/upload">Add the first papers or photos</a>.` : ''}`);
+        : filtered ? 'Nothing matches that. Try fewer words or another filter.' : html`The archive is empty for now.${isFamily() ? html` Got an old photo or letter? <a href="#/upload">Add the first one</a>.` : ''}`);
     } else {
       $('#doc-count').textContent = data.total > loaded.length ? `Showing ${loaded.length} of ${data.total}` : plural(data.total, 'item');
     }

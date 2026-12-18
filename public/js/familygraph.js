@@ -2,7 +2,7 @@
 // person's parents and children. Aunts, uncles, cousins, step parents,
 // second marriages and in laws all get a spot, one row per generation,
 // with partners side by side and children under their parents.
-import { planLanes, drawLines } from './treelines.js';
+import { planLanes, drawLines, lineFocus } from './treelines.js';
 
 const CW = 200; // card width
 const SLOT = CW + 40; // from one partner's card to the next
@@ -405,6 +405,7 @@ export function createFamilyGraph(el, people, { mainId, cardHtml, onPick }) {
   const svg = document.createElementNS(SVGNS, 'svg');
   svg.setAttribute('class', 'fg-svg');
   const view = document.createElementNS(SVGNS, 'g');
+  view.setAttribute('class', 'tl');
   svg.appendChild(view);
   const cards = document.createElement('div');
   cards.className = 'fg-cards';
@@ -431,9 +432,16 @@ export function createFamilyGraph(el, people, { mainId, cardHtml, onPick }) {
   let cardH = 72;
   // Whose lines are drawn in teal: whoever the mouse is over, or else the chosen person.
   let hover = null;
-  const paintLines = () => {
-    if (lines) drawLines(view, lines, { highlight: hover ?? main, cardH });
+  const paintLines = (opts) => {
+    if (lines) drawLines(view, lines, { highlight: hover ?? main, cardH, ...opts });
   };
+  // Point at or tap a line to light up that family.
+  const focus = lineFocus({
+    el,
+    layer: () => view,
+    cards: () => [...cards.children].map((node) => ({ node, id: node.dataset.id })),
+    isCard: (t) => !!t.closest?.('.fg-card'),
+  });
 
   const draw = () => {
     if (!current.some((p) => p.id === anchor)) anchor = current.some((p) => p.id === main) ? main : current[0]?.id;
@@ -450,6 +458,7 @@ export function createFamilyGraph(el, people, { mainId, cardHtml, onPick }) {
     lines = linesModel(current, layout);
     planLanes(lines.families, cardH);
     paintLines();
+    focus.refresh();
   };
 
   el.addEventListener('pointerover', (e) => {
@@ -457,7 +466,7 @@ export function createFamilyGraph(el, people, { mainId, cardHtml, onPick }) {
     const id = e.target.closest?.('.fg-card')?.dataset.id ?? null;
     if (id !== hover) {
       hover = id;
-      paintLines();
+      paintLines({ animate: id !== null });
     }
   });
   el.addEventListener('pointerleave', () => {
@@ -490,7 +499,8 @@ export function createFamilyGraph(el, people, { mainId, cardHtml, onPick }) {
     setMain(id) {
       main = String(id);
       cards.querySelectorAll('.fg-card').forEach((c) => c.classList.toggle('is-main', c.dataset.id === main));
-      paintLines();
+      focus.clear();
+      paintLines({ animate: true });
     },
     // area: the part of the screen not covered by the search box or the open panel.
     centerOn(id, { top = 64, bottom, right, scale, time = 600 } = {}) {

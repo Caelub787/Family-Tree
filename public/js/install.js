@@ -139,7 +139,11 @@ function stepsModal() {
 
 function hideNudge(days) {
   localStorage.setItem(NUDGE_KEY, String(Date.now() + days * 864e5));
-  $('#app-nudge')?.remove();
+  const card = $('#app-nudge');
+  if (!card) return;
+  card.id = '';
+  card.classList.add('leaving');
+  setTimeout(() => card.remove(), 260);
 }
 
 function showNudge() {

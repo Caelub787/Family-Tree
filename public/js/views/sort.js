@@ -75,6 +75,9 @@ export async function render(app, { query }) {
     }
     const { document: d, can_edit: canEdit, notes = [] } = data;
     draw(d, canEdit, notes);
+    // The next photo slides in from the side you moved toward.
+    if (st.dir) $('.sort-card', app)?.classList.add(st.dir > 0 ? 'slide-next' : 'slide-back');
+    st.dir = 0;
   }
 
   function draw(d, canEdit, notes) {
@@ -164,6 +167,7 @@ export async function render(app, { query }) {
     const go = (delta) => {
       st.keep = null;
       st.i += delta;
+      st.dir = delta;
       step().catch(showError);
     };
 

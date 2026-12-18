@@ -191,8 +191,9 @@ export async function render(app, { params, query }) {
             </div>
             ${detail.documents.length
               ? html`<div class="doc-grid">${detail.documents.map((d) => docCard(d, { showPeople: false }))}</div>`
-              : html`<div class="card-flat empty">Nothing is linked to ${p.display_name} yet.
-                  ${family ? html`<div style="margin-top:10px"><a class="btn btn-clay" href="#/upload?person=${p.id}">${icon('camera')} Add papers or photos</a></div>` : ''}</div>`}
+              : html`<div class="card-flat empty empty-art">${icon('photo')}
+                  <p>No papers or photos of ${p.first_name || p.display_name} yet.${family ? ' If you have one tucked away somewhere, add it here.' : ''}</p>
+                  ${family ? html`<a class="btn btn-clay" href="#/upload?person=${p.id}">${icon('camera')} Add papers or photos</a>` : ''}</div>`}
           </section>
         </div>
       </div>

@@ -21,6 +21,7 @@ export async function render(app) {
       <div class="page-head">
         <h1>People <span class="count">${people.length}</span></h1>
         ${isFamily() ? html`<button class="btn btn-small" id="add-person">${icon('plus')} Add</button>` : ''}
+        <p class="page-sub">Everyone in the family, sorted by last name. Tap anyone to see their story.</p>
       </div>
       ${needsPlacing() ? html`<a class="notice notice-who place-nudge" href="#/place">${icon('userPlus')}
         <div><strong>Put yourself on the tree</strong><br>Then everyone here shows how they're related to you, like "your mother" or "your second cousin".</div></a>` : ''}
@@ -57,7 +58,7 @@ export async function render(app) {
           <div class="list-head">${k}<span class="count">${groups.get(k).length}</span></div>
           ${groups.get(k).map((p) => personRow(p, { sub: sub(p) }))}
         </div>`)
-      : html`<div class="empty">No one found.</div>`);
+      : html`<div class="empty">${q ? 'Nobody by that name. Maybe try another spelling?' : 'No one here yet.'}</div>`);
   };
   $('#people-q').addEventListener('input', draw);
   const pick = $('#viewer-pick');

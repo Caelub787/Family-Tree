@@ -6,7 +6,8 @@ import {
 import { editPersonModal, addRelativeModal, partnerLabel, partnersHeading } from '../forms.js';
 import { profilePhotoModal } from '../photo.js';
 import { createFamilyGraph } from '../familygraph.js';
-import { planLanes, drawLines } from '../treelines.js';
+import { planLanes, drawLines, lineFocus } from '../treelines.js';
+import { afterLeaving } from '../motion.js';
 import {
   canPickViewer, pickedViewer, setViewer, whoAreYouModal, chooseViewer, clearViewer, viewerNudgeHidden, hideViewerNudge,
 } from '../viewer.js';
@@ -21,8 +22,8 @@ const showEveryone = () => localStorage.getItem(MODE_KEY) === 'all';
 let panelId = null;
 // The lines on the usual view. The chart library's own lines are hidden and
 // these are drawn in their place, so every family gets its own lane, crossings
-// hop over each other and the chosen person's lines are teal (see treelines.js).
-const lines = { refs: null, start: new Map(), prev: new Map(), timer: null, hover: null, main: null, cardH: 72 };
+// leave a small break and the chosen person's lines are teal (see treelines.js).
+const lines = { refs: null, start: new Map(), prev: new Map(), timer: null, hover: null, main: null, cardH: 72, focus: null };
 const SVGNS = 'http://www.w3.org/2000/svg';
 const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
 const hasId = (list, id) => (list || []).map(String).includes(String(id));
@@ -98,6 +99,7 @@ function linesAt(t) {
       tops: [{ x: o.x + f.dx, y: o.y }],
       kids: f.kids.map((k) => ({ id: k.node.data.id, ...pos(k.node), guess: k.guess })),
       frac: refs.fracs?.[i],
+      tint: refs.tints?.[i],
     };
   });
   const partners = (n) => n.data.rels.spouses?.length || 0;
@@ -119,9 +121,9 @@ function linesAt(t) {
   return { families, couples };
 }
 
-function paintLines(t = 1) {
+function paintLines(t = 1, opts = {}) {
   if (!chart || !lines.refs) return;
-  drawLines(lineLayer(), linesAt(t), { highlight: lines.hover ?? lines.main, cardH: lines.cardH });
+  drawLines(lineLayer(), linesAt(t), { highlight: lines.hover ?? lines.main, cardH: lines.cardH, ...opts });
 }
 
 // When the first drawing of the tree is done: the cards come in one generation after another.
@@ -153,6 +155,7 @@ function drawChartLines({ initial = false } = {}) {
   const final = linesAt(1);
   planLanes(final.families, lines.cardH);
   lines.refs.fracs = final.families.map((f) => f.frac);
+  lines.refs.tints = final.families.map((f) => f.tint);
   lines.timer?.stop();
   lines.timer = null;
   const layer = lineLayer();
@@ -173,7 +176,8 @@ function drawChartLines({ initial = false } = {}) {
   const timer = window.d3.timer((elapsed) => {
     const t = Math.min(1, elapsed / TRANSITION);
     try {
-      paintLines(ease(t));
+      // The teal lines wait for the cards to stop, then draw themselves in.
+      paintLines(ease(t), t < 1 ? { lit: false } : { animate: true });
     } finally {
       if (t >= 1 || lines.timer !== timer) timer.stop();
       if (t >= 1 && lines.timer === timer) lines.timer = null;
@@ -184,6 +188,7 @@ function drawChartLines({ initial = false } = {}) {
 
 function updateTree(opts = {}) {
   chart.updateTree(opts);
+  lines.focus?.clear();
   drawChartLines(opts);
 }
 
@@ -212,7 +217,7 @@ function openArea(el) {
   let bottom = rect.height;
   let right = rect.width;
   const panel = $('#person-panel');
-  if (panel && !panel.hidden) {
+  if (panel && !panel.hidden && !panel.classList.contains('leaving')) {
     // offsetTop and offsetLeft ignore the slide in animation, so this is where the panel ends up.
     if (isPhone()) bottom = Math.max(top + 90, panel.offsetTop);
     else right = panel.offsetLeft;
@@ -243,7 +248,7 @@ function centerOnMain(time = 600) {
   let bottom = rect.height;
   let right = rect.width;
   const panel = $('#person-panel');
-  if (panel && !panel.hidden) {
+  if (panel && !panel.hidden && !panel.classList.contains('leaving')) {
     // offsetTop and offsetLeft ignore the slide in animation, so this is where the panel ends up.
     if (isPhone()) bottom = Math.max(top + 90, panel.offsetTop);
     else right = panel.offsetLeft;
@@ -349,12 +354,19 @@ export async function render(app, { query }) {
       const id = e.target.closest?.('.card_cont')?.__data__?.data?.id ?? null;
       if (id === lines.hover) return;
       lines.hover = id;
-      if (!lines.timer) paintLines(1);
+      if (!lines.timer) paintLines(1, { animate: id !== null });
     });
     canvas.addEventListener('pointerleave', () => {
       if (lines.hover === null) return;
       lines.hover = null;
       if (!lines.timer) paintLines(1);
+    });
+    // Point at or tap a line to light up that family.
+    lines.focus = lineFocus({
+      el: canvas,
+      layer: () => (chart ? lineLayer() : null),
+      cards: () => [...canvas.querySelectorAll('.card_cont')].map((node) => ({ node, id: node.__data__?.data?.id })),
+      isCard: (t) => !!t.closest?.('.card_cont'),
     });
     // Small trees fit nicely on screen. Bigger ones would get too tiny to read, so start zoomed in on one person.
     if (phone || people.length > 14) centerOnMain(0);
@@ -386,7 +398,7 @@ export async function render(app, { query }) {
 
   return () => {
     lines.timer?.stop();
-    Object.assign(lines, { refs: null, start: new Map(), prev: new Map(), timer: null, hover: null, main: null });
+    Object.assign(lines, { refs: null, start: new Map(), prev: new Map(), timer: null, hover: null, main: null, focus: null });
     chart = null;
     graph = null;
     graphMain = null;
@@ -435,9 +447,19 @@ function selectPerson(id, { recenter = true, openPanel = true } = {}) {
   }
   if (openPanel) showPanel(id);
   else {
-    $('#person-panel').hidden = true;
     panelId = null;
+    hidePanel();
   }
+}
+
+// Slides the panel away, then hides it.
+function hidePanel(panel = $('#person-panel')) {
+  if (!panel || panel.hidden || panel.classList.contains('leaving')) return;
+  panel.classList.remove('opening');
+  afterLeaving(panel, 'leaving', 230, () => {
+    panel.style.transform = '';
+    if (panelId === null) panel.hidden = true;
+  });
 }
 
 async function refreshTree(focusId) {
@@ -478,12 +500,13 @@ function dragToClose(panel, grip, onClose) {
   const end = () => {
     if (startY == null) return;
     startY = null;
-    panel.classList.remove('dragging');
     if (dy > 70) {
-      panel.style.transform = '';
+      // Slides on down from where your finger let go.
       onClose();
+      panel.classList.remove('dragging');
       return;
     }
+    panel.classList.remove('dragging');
     // Not far enough: slide back up.
     panel.classList.add('snap');
     panel.style.transform = '';
@@ -499,8 +522,20 @@ async function showPanel(id, { quiet = false } = {}) {
   panelId = String(id);
   const keepScroll = quiet ? panel.scrollTop : 0;
   if (!quiet) {
+    const wasOpen = !panel.hidden && !panel.classList.contains('leaving');
+    panel.classList.remove('leaving');
     panel.hidden = false;
-    setHTML(panel, html`<div class="panel-top"><div class="sheet-handle"></div></div><div class="loading"><span class="spinner"></span></div>`);
+    if (!wasOpen) {
+      panel.classList.add('opening');
+      setTimeout(() => panel.classList.remove('opening'), 480);
+    }
+    // A rough outline of the card while it loads.
+    setHTML(panel, html`<div class="panel-top"><div class="sheet-handle"></div></div>
+      <div class="skel-card" aria-label="Loading">
+        <div class="skel-row"><span class="skel skel-circle"></span><span class="skel-lines"><span class="skel skel-line w60"></span><span class="skel skel-line w35"></span></span></div>
+        <div class="skel-row"><span class="skel skel-btn"></span><span class="skel skel-btn"></span></div>
+        <span class="skel skel-line w80"></span><span class="skel skel-line w50"></span>
+      </div>`);
   }
   let detail;
   try {
@@ -576,8 +611,8 @@ async function showPanel(id, { quiet = false } = {}) {
   panel.scrollTop = keepScroll;
   if (!quiet) centerOnMain(400);
   const closePanel = () => {
-    panel.hidden = true;
     panelId = null;
+    hidePanel(panel);
     centerOnMain(400);
   };
   $('.panel-close', panel).onclick = closePanel;

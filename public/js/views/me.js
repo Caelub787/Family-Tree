@@ -1,8 +1,47 @@
 import { api } from '../api.js';
 import { isEditor, loadSettings, signOut } from '../app.js';
 import {
-  html, setHTML, $, $$, avatar, showError, toast, busy, confirmDialog, formData, icon, personRow, invalidatePeople,
+  html, setHTML, $, $$, avatar, showError, toast, busy, confirmDialog, formData, icon, personRow, invalidatePeople, getPeopleList,
 } from '../ui.js';
+import { parseDate, MONTHS } from '../datefield.js';
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+// Birthdays of living family in the next few weeks, soonest first.
+export function birthdaysSoon(people, { days = 45, today = new Date() } = {}) {
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const out = [];
+  for (const p of people) {
+    if (!p.living || !p.birth_date) continue;
+    const d = parseDate(p.birth_date);
+    if (!d || d.odd || d.range || d.about || d.month == null || !d.day) continue;
+    let next = new Date(start.getFullYear(), d.month, d.day);
+    if (next < start) next = new Date(start.getFullYear() + 1, d.month, d.day);
+    const away = Math.round((next - start) / 864e5);
+    if (away > days) continue;
+    out.push({ p, next, away, age: d.year ? next.getFullYear() - d.year : null });
+  }
+  return out.sort((a, b) => a.away - b.away || a.p.display_name.localeCompare(b.p.display_name)).slice(0, 6);
+}
+
+function birthdayLine({ next, away, age }, mine) {
+  const known = age && age > 0 && age < 120;
+  const turns = mine ? (known ? `You turn ${age}` : 'Your birthday') : known ? `Turns ${age}` : 'Birthday';
+  const when = away === 0 ? 'today' : away === 1 ? 'tomorrow'
+    : away < 7 ? `on ${DAYS[next.getDay()]}` : `on ${MONTHS[next.getMonth()]} ${next.getDate()}`;
+  return `${turns} ${when}`;
+}
+
+function birthdaysHtml(list, meId) {
+  if (!list.length) return '';
+  return html`<div class="section">
+    <div class="section-head"><h2>${icon('cake')} Birthdays coming up</h2></div>
+    <div class="list bday-list">${list.map((b) => personRow(b.p.id === meId ? { ...b.p, is_me: true } : b.p, {
+      sub: birthdayLine(b, b.p.id === meId),
+      end: html`<span class="bday-when ${b.away === 0 ? 'is-today' : ''}">${b.away === 0 ? 'Today' : b.away === 1 ? 'Tomorrow' : `${b.away} days`}</span>`,
+    }))}</div>
+  </div>`;
+}
 import { editPersonModal } from '../forms.js';
 import { appCard } from '../install.js';
 
@@ -34,13 +73,15 @@ export async function render(app) {
   }
 
   const person = data.person;
+  const people = await getPeopleList().catch(() => []);
+  const first = String(user.display_name || '').trim().split(/\s+/)[0] || 'there';
   setHTML(app, html`
     <div class="page narrow">
       <div class="me-hero">
         ${avatar(person || { display_name: user.display_name }, 'lg')}
         <div>
-          <h1>${user.display_name}</h1>
-          <div class="muted">${user.username} · ${user.role === 'editor' ? 'Family editor' : 'Family member'}</div>
+          <h1>Hi, ${first}</h1>
+          <div class="muted">${user.display_name !== first ? html`${user.display_name} · ` : ''}${user.role === 'editor' ? 'Family editor' : 'Family member'}</div>
         </div>
       </div>
 
@@ -52,7 +93,8 @@ export async function render(app) {
           <button class="btn btn-small" id="edit-me">${icon('edit')} Edit my details</button>
           <a class="btn btn-small" href="#/upload?person=${person.id}">${icon('camera')} Add my photos</a>
         </div>
-        <p class="small muted">Not you? <button class="link-btn" id="unclaim">Unlink me from ${person.display_name}</button></p>`
+        <p class="small muted">Not you? <button class="link-btn" id="unclaim">Unlink me from ${person.display_name}</button></p>
+        ${birthdaysHtml(birthdaysSoon(people), person.id)}`
       : html`
         <div class="cta-card">
           <h2>Put yourself on the tree</h2>
@@ -64,7 +106,8 @@ export async function render(app) {
           <div class="list">${data.suggestions.map((p) => personRow(p, {
             tag: 'button', attrs: `data-claim="${p.id}"`, sub: p.life_span || 'Already on the tree',
             end: html`<span class="btn btn-small btn-clay">That's me</span>`,
-          }))}</div>` : ''}`}
+          }))}</div>` : ''}
+        ${birthdaysHtml(birthdaysSoon(people))}`}
 
       <div class="section">
         <div class="section-head"><h2>Your account</h2></div>

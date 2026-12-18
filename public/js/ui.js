@@ -38,6 +38,8 @@ export function setHTML(el, content) {
   return el;
 }
 
+import { reduceMotion } from './motion.js';
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
@@ -77,6 +79,7 @@ const ICONS = {
   stack: '<rect x="4" y="8" width="13" height="12" rx="2"/><path d="M8 5h10a2 2 0 0 1 2 2v10"/>',
   pin: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>',
   map: '<path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/>',
+  cake: '<path d="M4 20h16M5 20v-6.5a1.5 1.5 0 0 1 1.5-1.5h11a1.5 1.5 0 0 1 1.5 1.5V20"/><path d="M5 15.5c1.2 0 1.2 1 2.3 1s1.2-1 2.3-1 1.2 1 2.4 1 1.2-1 2.3-1 1.2 1 2.4 1 1.1-1 2.3-1M12 12V9M12 6.5c-.8-.8-.8-1.8 0-3 .8 1.2.8 2.2 0 3z"/>',
   heart: '<path d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.3 4.2 4.2 0 0 1 19.5 10C19.5 15.4 12 20 12 20z"/>',
 };
 
@@ -176,10 +179,11 @@ export function toast(message, kind = 'info', ms = 4000) {
   // Keep it to two at a time so they don't pile up over the page.
   while (root.children.length >= 2) root.firstElementChild.remove();
   root.appendChild(el);
-  setTimeout(() => el.classList.add('show'), 10);
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('show')));
   setTimeout(() => {
     el.classList.remove('show');
-    setTimeout(() => el.remove(), 300);
+    el.classList.add('hide');
+    setTimeout(() => el.remove(), 320);
   }, ms);
 }
 
@@ -242,13 +246,19 @@ export function openModal({ title, body, wide = false, onMount, onClose }) {
   let dirty = false;
   const entry = { id, wrap };
   modalStack.push(entry);
-  const close = ({ fromHistory = false } = {}) => {
+  const close = ({ fromHistory = false, instant = false } = {}) => {
     if (closed) return;
     closed = true;
-    wrap.remove();
     const i = modalStack.indexOf(entry);
     if (i >= 0) modalStack.splice(i, 1);
-    if (!root.children.length) document.body.style.overflow = '';
+    // Slide away first, then go. It can't be clicked while it leaves.
+    if (instant || reduceMotion()) wrap.remove();
+    else {
+      wrap.classList.add('closing');
+      wrap.inert = true;
+      setTimeout(() => wrap.remove(), 240);
+    }
+    if (!modalStack.length) document.body.style.overflow = '';
     document.removeEventListener('keydown', onKey);
     // Take our history entry back off, unless the page has already moved on.
     if (!fromHistory) setTimeout(stepOverStale, 0);
@@ -292,7 +302,7 @@ export function openModal({ title, body, wide = false, onMount, onClose }) {
 
 export function closeAllModals() {
   // Called when the page changes. The history entries are skipped over later by the popstate handler.
-  for (const m of [...modalStack]) m.close({ fromHistory: true });
+  for (const m of [...modalStack]) m.close({ fromHistory: true, instant: true });
   document.getElementById('modal-root').innerHTML = '';
   document.body.style.overflow = '';
 }

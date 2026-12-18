@@ -70,6 +70,8 @@ router.get('/people', requireView, (req, res) => {
         aka: s.details_hidden ? '' : [s.nickname, ...s.other_names.map((n) => n.name)].filter(Boolean).join(' · '),
         living: !!p.living, maybe_living: couldBeLiving(p), doc_count: counts.get(p.id) || 0, has_account: req.isFamily ? claimed.has(p.id) : undefined,
         relationship: rel, is_me: p.id === myPersonId(req),
+        // For the birthdays coming up on the Me page. Family only.
+        birth_date: req.isFamily ? s.birth_date || '' : undefined,
       };
     }),
   });
