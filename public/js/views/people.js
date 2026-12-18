@@ -1,4 +1,4 @@
-import { isFamily, me } from '../app.js';
+import { isFamily, me, needsPlacing } from '../app.js';
 import { html, setHTML, $, $$, getPeopleList, plural, personRow, icon } from '../ui.js';
 import { editPersonModal } from '../forms.js';
 
@@ -18,6 +18,8 @@ export async function render(app) {
         <h1>People <span class="count">${people.length}</span></h1>
         ${isFamily() ? html`<button class="btn btn-small" id="add-person">${icon('plus')} Add</button>` : ''}
       </div>
+      ${needsPlacing() ? html`<a class="notice notice-who place-nudge" href="#/place">${icon('userPlus')}
+        <div><strong>Put yourself on the tree</strong><br>Then everyone here shows how they're related to you, like "your mother" or "your second cousin".</div></a>` : ''}
       <div class="search-bar">${icon('search')}<input type="search" id="people-q" placeholder="Search by name..." enterkeyhint="search"></div>
       <div class="filter-chips" id="people-filters" style="margin-top:10px">
         ${filters.map(([k, label]) => html`<button class="filter-chip ${k === filter ? 'on' : ''}" data-filter="${k}">${label}</button>`)}

@@ -163,7 +163,7 @@ export async function render(app, { query }) {
       <div class="tree-top">
         <div class="tree-search" id="tree-search"></div>
       </div>
-      ${needsPlacing() ? html`<a class="tree-banner" href="#/place">${icon('userPlus')}<span>You are not on the tree yet. Add yourself!</span>${icon('right')}</a>` : ''}
+      ${needsPlacing() ? html`<a class="tree-banner" href="#/place">${icon('userPlus')}<span>Add yourself to the tree to see how everyone is related to you</span>${icon('right')}</a>` : ''}
       <div id="FamilyChart" class="f3 tree-canvas"></div>
       <div class="tree-controls">
         <button id="zoom-in" aria-label="Zoom in">${icon('plus')}</button>

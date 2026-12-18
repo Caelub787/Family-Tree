@@ -333,6 +333,8 @@ details.more[open] > summary::before { content: '− '; }
 .notice-who { display: flex; gap: 12px; align-items: flex-start; background: var(--lav-soft); border-color: var(--lav-line); }
 .notice-who > div { flex: 1; min-width: 0; }
 .notice-who.small { display: block; }
+.place-nudge { color: var(--lav-ink); text-decoration: none; margin-bottom: 12px; font-size: 0.92rem; line-height: 1.4; }
+.place-nudge > svg { width: 22px; height: 22px; flex-shrink: 0; margin-top: 1px; }
 .notice-who.small .btn { margin-top: 0; }
 .who-mark { width: 32px; height: 32px; border-radius: 50%; background: var(--lav); color: #fff; font: 800 1.05rem/1 var(--serif); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 650; background: var(--bg-deep); color: var(--ink-soft); text-transform: capitalize; }

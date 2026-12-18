@@ -29,6 +29,13 @@ app.use(express.json({ limit: '2mb' }));
 app.use(cookieParser(SESSION_SECRET));
 app.use(attachRole);
 
+// Answers depend on who is signed in (labels like "your mother", private details),
+// so a shared phone or tablet must never reuse one person's answers for the next.
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+
 // Only accept changes sent by our own pages (JSON or uploads), never plain cross site forms.
 app.use('/api', (req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
