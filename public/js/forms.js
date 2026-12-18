@@ -23,14 +23,47 @@ export const PARTNER_KINDS = {
   unknown: 'Not sure',
 };
 
+// What someone is to the person whose page you're on: "husband", "ex wife",
+// "partner", "fiancée". A couple who split up is an ex, even with kids
+// together; one ending by a death isn't. Matches the labels the server uses.
+export function partnerLabel(sex, kind, end) {
+  const k = kind || 'married';
+  const pick = (m, f, u) => (sex === 'M' ? m : sex === 'F' ? f : u);
+  const over = !!end && end !== 'death' && !(end === 'separated' && k === 'married');
+  const ex = over ? 'ex ' : '';
+  if (k === 'coparents') return pick("child's father", "child's mother", "child's other parent");
+  if (k === 'partner' || k === 'unknown') return `${ex}partner`;
+  if (k === 'engaged') return ex + pick('fiancé', 'fiancée', 'fiancé');
+  return ex + pick('husband', 'wife', 'spouse');
+}
+
+const PLURAL = {
+  husband: 'Husbands', wife: 'Wives', spouse: 'Husbands and wives', partner: 'Partners', 'fiancé': 'Fiancés', 'fiancée': 'Fiancées',
+  "child's father": 'Other parents', "child's mother": 'Other parents', "child's other parent": 'Other parents',
+};
+
+// The heading over someone's list of husbands, wives and partners. One person:
+// what they are ("Ex husband"). More: "Husbands", "Husbands and partners".
+// With more than one, each row also says which (husband, ex husband...).
+export function partnersHeading(list) {
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  if (list.length === 1) {
+    const r = list[0];
+    return { heading: cap(partnerLabel(r.sex, r.kind, r.union_end_reason)), each: false };
+  }
+  const kinds = [...new Set(list.map((r) => PLURAL[partnerLabel(r.sex, r.kind, r.union_end_reason).replace(/^ex /, '')] || 'Partners'))];
+  const heading = kinds.length === 1 ? kinds[0] : kinds.length === 2 ? `${kinds[0]} and ${kinds[1].toLowerCase()}` : 'Husbands, wives and partners';
+  return { heading, each: true };
+}
+
 const PARTNER_END_WORD = { divorced: 'divorced', separated: 'separated', death: 'ended by a death', annulled: 'annulled', ended: 'split up' };
 const END_CHOICES = {
-  '': 'No',
+  '': 'No, still together',
   divorced: 'Divorced',
   separated: 'Separated',
+  ended: 'Ended',
   death: 'One of them died',
   annulled: 'Annulled',
-  ended: 'Ended, not sure how',
 };
 
 const LINK_KINDS = {
@@ -357,7 +390,8 @@ export function partnershipFields(pt = {}) {
       ${dateBox(START_LABEL[kind] || 'Date', 'start_date', pt.union_date || pt.start_date, { labelAttr: 'start-label' })}
       <div class="field"><span class="field-label" data-place-label>${PLACE_LABEL[kind] || 'Where'}</span>${placeField('start_place', pt.union_place || pt.start_place, { placeholder: 'Pick the town', title: 'Where' })}</div>
     </div>
-    <fieldset><legend>Did it end?</legend>${seg('end_reason', END_CHOICES, pt.union_end_reason || pt.end_reason || '')}</fieldset>
+    <fieldset><legend>Did it end?</legend>${seg('end_reason', END_CHOICES, pt.union_end_reason || pt.end_reason || '')}
+      <span class="hint pt-switched" hidden></span></fieldset>
     <div class="pt-end">${dateBox('When it ended', 'end_date', pt.union_end || pt.end_date, { labelAttr: 'end-label' })}</div>
     <label>Notes about them as a couple<textarea name="notes" rows="2" placeholder="Anything worth knowing">${pt.union_notes || pt.notes || ''}</textarea></label>
   </div>`;
@@ -366,16 +400,29 @@ export function partnershipFields(pt = {}) {
 function wirePartnership(form) {
   const box = $('.pt-fields', form);
   if (!box) return;
-  // Divorced and annulled only fit a marriage, and "separated" doesn't fit
-  // two people who were never a couple.
-  const NOT_FOR = { partner: ['divorced', 'annulled'], engaged: ['divorced', 'annulled'], coparents: ['divorced', 'annulled', 'separated'] };
+  // Every way it can end is always there. Divorced or annulled means they were
+  // married, so picking one of those switches "How were they together?" to
+  // Married, and says so. Separated means they were a couple.
+  const setKind = (value, why) => {
+    const radio = $(`input[name=kind][value="${value}"]`, box);
+    if (!radio || radio.checked) return;
+    radio.checked = true;
+    const note = $('.pt-switched', box);
+    note.textContent = why;
+    note.hidden = false;
+  };
+  box.addEventListener('change', (e) => {
+    if (e.target.name !== 'end_reason') return;
+    const kind = form.elements.kind?.value || 'married';
+    const end = e.target.value;
+    if ((end === 'divorced' || end === 'annulled') && kind !== 'married') {
+      setKind('married', `Changed to "Married", since they ${end === 'divorced' ? 'divorced' : 'had it annulled'}.`);
+    } else if (end === 'separated' && kind === 'coparents') {
+      setKind('partner', 'Changed to "Together, not married", since they were a couple.');
+    }
+  });
   const sync = () => {
     const kind = form.elements.kind?.value || 'married';
-    const hide = NOT_FOR[kind] || [];
-    $$('input[name=end_reason]', box).forEach((r) => {
-      r.closest('label').hidden = hide.includes(r.value);
-      if (r.checked && hide.includes(r.value)) $('input[name=end_reason][value=ended]', box).checked = true;
-    });
     const end = form.elements.end_reason?.value || '';
     $('.pt-start', box).hidden = kind === 'coparents';
     $('[data-start-label]', box).textContent = START_LABEL[kind] || 'Date';

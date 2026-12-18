@@ -314,11 +314,18 @@ details.more[open] > summary::before { content: '− '; }
 .cal-day.today { box-shadow: inset 0 0 0 1.5px var(--lav); }
 .cal-day.on { background: var(--accent); color: #fff; font-weight: 700; }
 .cal-day:disabled { opacity: 0.28; cursor: default; background: none; }
-.cal-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-.cal-quick-label { width: 100%; font-size: 0.8rem; font-weight: 600; color: var(--muted); }
-.cal-chip { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); font-size: 0.86rem; font-weight: 600; cursor: pointer; color: var(--ink); }
-.cal-chip:hover { border-color: var(--lav); }
-.cal-chip.on { background: var(--lav); border-color: var(--lav); color: #fff; }
+.cal-modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px; margin-bottom: 10px; border-radius: 12px; background: var(--lav-soft); }
+.cal-mode { min-height: 36px; padding: 0 4px; border: 0; border-radius: 9px; background: none; font-size: 0.84rem; font-weight: 650; color: var(--ink-soft); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.cal-mode:hover { color: var(--ink); }
+.cal-mode.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(30, 28, 60, 0.16); }
+.cal-pair { display: grid; grid-template-columns: 1fr 104px; gap: 8px; }
+.cal-pair.cal-single { grid-template-columns: 1fr; }
+.form .cal-pair label, .cal-pair label { margin: 0; font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.cal-pair select { margin: 4px 0 0; min-height: 42px; font-size: 16px; font-weight: 600; }
+.cal-range-row .cal-pair select { margin: 0; }
+.cal-range-row { display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 6px; margin-bottom: 8px; }
+.cal-range-label { font-size: 0.84rem; font-weight: 700; color: var(--ink-soft); }
+.cal-tip { margin: 8px 0 0; font-size: 0.8rem; color: var(--muted); }
 .form .cal-about, .cal-about { margin: 10px 0 0 !important; font-size: 0.88rem; color: var(--ink-soft); }
 .cal-about input { width: 20px; height: 20px; }
 .cal-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; }
@@ -694,10 +701,12 @@ a.row:hover, button.row:hover { background: var(--surface-2); }
 
 /* ---------- Upload ---------- */
 .upload-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.big-choice.files { grid-column: 1 / -1; min-height: 100px; }
 .big-choice { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 124px; padding: 14px 10px; border: 2px dashed var(--line-strong); border-radius: 18px; background: var(--surface); text-align: center; font-weight: 650; cursor: pointer; color: var(--ink); margin: 0 !important; }
 .big-choice svg { width: 34px; height: 34px; color: var(--accent); }
 .big-choice.camera { border-style: solid; border-color: var(--lav); background: var(--lav-soft); }
 .big-choice.camera svg { color: var(--lav); }
+.big-choice.photos { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
 .big-choice input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
 .big-choice .small { font-weight: 400; color: var(--muted); }
 .dropzone.over .big-choice { border-color: var(--accent); background: var(--accent-soft); }
@@ -892,6 +901,8 @@ body.typing .chat-page { height: calc(var(--vv-h, 100dvh) - var(--top-h)); }
   .doc-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; }
   .file-list { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
   .big-choice { min-height: 150px; }
+  .upload-choices { grid-template-columns: repeat(3, 1fr); }
+  .big-choice.files { grid-column: auto; min-height: 150px; }
   .rel-options { grid-template-columns: repeat(3, 1fr); }
   .modal-backdrop { align-items: center; padding: 24px; }
   .modal { max-width: 560px; border-radius: 22px; max-height: 88vh; }
@@ -959,7 +970,7 @@ body.typing .chat-page { height: calc(var(--vv-h, 100dvh) - var(--top-h)); }
   .topnav a { padding: 8px 10px; gap: 6px; }
 }
 @media (min-width: 960px) and (hover: hover) and (pointer: fine) {
-  .big-choice.camera { display: none; }
+  .big-choice.camera, .big-choice.photos { display: none; }
   .upload-choices { grid-template-columns: 1fr; }
 }
 

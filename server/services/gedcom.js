@@ -426,8 +426,20 @@ export function importGedcom(text, opts = {}) {
   return importGedcomFiles([{ name: 'family-tree.ged', text }], opts);
 }
 
+// Dates are saved the way people read them ("About 1923", "12 March 1923",
+// "Between May 1920 and 1925"). Family tree files want "ABT 1923",
+// "12 MAR 1923" and "BET MAY 1920 AND 1925", so swap the words on the way out.
+const MONTH_WORDS = /\b(january|february|march|april|may|june|july|august|september|october|november|december)\b/gi;
+export function gedDate(text) {
+  return String(text || '').trim()
+    .replace(/\b(about|around|circa|approx\.?|approximately)\s+/gi, 'ABT ')
+    .replace(/^between\s+(.+?)\s+and\s+(.+)$/i, 'BET $1 AND $2')
+    .replace(MONTH_WORDS, (m) => m.slice(0, 3).toUpperCase());
+}
+
 function gedLines(level, tag, text) {
   if (text === undefined || text === null || text === '') return [];
+  if (tag === 'DATE') text = gedDate(text);
   const parts = String(text).split(/\r?\n/);
   const out = [];
   parts.forEach((part, i) => {

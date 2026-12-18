@@ -6,7 +6,7 @@ import {
 } from '../ui.js';
 import {
   editPersonModal, addRelativeModal, editPartnershipModal, editParentLinkModal, residenceModal,
-  PARENT_WORD, CHILD_WORD, NAME_TYPES,
+  PARENT_WORD, CHILD_WORD, NAME_TYPES, partnerLabel, partnersHeading,
 } from '../forms.js';
 import { profilePhotoModal } from '../photo.js';
 import { canPickViewer, chooseViewer, clearViewer } from '../viewer.js';
@@ -51,11 +51,13 @@ export async function render(app, { params, query }) {
   // Places open in the phone's map app.
   const placeFact = (label, value, key) => (value ? html`<dt>${label}</dt><dd><a class="place-link" href="${mapUrl(value)}" target="_blank" rel="noopener">${value}</a>${byNote(by[key])}</dd>` : '');
 
+  const partnerHead = partnersHeading(detail.partners);
   const relGroup = (label, list, relation) => (list.length ? html`
     <div class="fam-group">
       <h3>${label}</h3>
       ${list.map((r) => {
-        const kindTag = relation === 'parent' ? PARENT_WORD[r.link_kind] : relation === 'child' ? CHILD_WORD[r.link_kind] : '';
+        const kindTag = relation === 'parent' ? PARENT_WORD[r.link_kind] : relation === 'child' ? CHILD_WORD[r.link_kind]
+          : relation === 'spouse' && partnerHead.each ? cap(partnerLabel(r.sex, r.kind, r.union_end_reason)) : '';
         const union = relation === 'spouse' ? unionText(r) : '';
         return html`<div class="fam-item ${r.guess ? 'is-guess' : ''}">
           <a class="mini-rel" href="#/person/${r.id}">
@@ -150,7 +152,7 @@ export async function render(app, { params, query }) {
             ${parentHintsHtml(detail)}
             ${hasFamily ? html`
               ${relGroup('Parents', detail.parents, 'parent')}
-              ${relGroup(detail.partners.length > 1 ? 'Partners' : 'Partner', detail.partners, 'spouse')}
+              ${relGroup(partnerHead.heading, detail.partners, 'spouse')}
               ${relGroup('Children', detail.children, 'child')}
               ${relGroup('Brothers and sisters', detail.siblings, null)}`
               : html`<p class="muted small">No family linked yet.</p>`}

@@ -3,6 +3,7 @@
 // added. These cards offer the link in one tap, or for all the kids at once.
 import { api } from './api.js';
 import { html, $, $$, avatar, showError, toast, invalidatePeople, icon, busy } from './ui.js';
+import { partnerLabel } from './forms.js';
 
 const first = (p) => (p.display_name || '').split(' ')[0] || p.display_name;
 const owner = (name) => `${name}${/s$/i.test(name) ? "'" : "'s"}`;
@@ -16,7 +17,7 @@ export function parentHintsHtml(detail) {
     ${hints.missing.map((h) => html`<div class="hint-card" data-hint-one="${h.id}">
       <div class="hint-card-head">${avatar(h, 'sm')}
         <p><strong>Is ${h.display_name} ${owner(me)} parent too?</strong>
-        <span class="muted small">${h.display_name} is ${h.via ? `${owner(h.via.display_name)} ${h.ex ? 'ex' : 'partner'}` : 'a partner of one of their parents'}, but isn't linked to ${me} yet.</span></p>
+        <span class="muted small">${h.display_name} is ${h.via ? `${owner(h.via.display_name)} ${partnerLabel(h.sex, h.union_kind, h.union_end_reason)}` : 'a partner of one of their parents'}, but isn't linked to ${me} yet.</span></p>
       </div>
       <div class="hint-actions">
         <button type="button" class="btn btn-small btn-primary" data-hint-kind="birth">Yes, by birth</button>

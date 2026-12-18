@@ -326,7 +326,7 @@ function couldBeParent(childId, candidateId) {
 export function parentHints(personId) {
   const mainKids = (id) => db.prepare(`SELECT child_id FROM parent_child WHERE parent_id = ? AND kind IN ${FAMILY_LINKS}`)
     .all(id).map((r) => r.child_id);
-  const partnerIds = (id) => db.prepare(`SELECT CASE WHEN person1_id = ? THEN person2_id ELSE person1_id END AS id, end_reason
+  const partnerIds = (id) => db.prepare(`SELECT CASE WHEN person1_id = ? THEN person2_id ELSE person1_id END AS id, kind, end_reason
     FROM partnerships WHERE person1_id = ? OR person2_id = ?`).all(id, id, id);
   const missing = [];
   const seen = new Set();
@@ -334,7 +334,7 @@ export function parentHints(personId) {
     for (const partner of partnerIds(parent.parent_id)) {
       if (seen.has(partner.id) || !couldBeParent(personId, partner.id)) continue;
       seen.add(partner.id);
-      missing.push({ id: partner.id, via_id: parent.parent_id, ex: !!partner.end_reason });
+      missing.push({ id: partner.id, via_id: parent.parent_id, ex: !!partner.end_reason, kind: partner.kind, end: partner.end_reason || '' });
     }
   }
   const kids = [];

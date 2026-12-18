@@ -3,7 +3,7 @@ import { state, isEditor, isFamily, canUseAI, me, needsPlacing } from '../app.js
 import {
   html, esc, setHTML, $, $$, personPicker, avatar, docCard, showError, renderRichText, icon, tint, isPhone, cap,
 } from '../ui.js';
-import { editPersonModal, addRelativeModal } from '../forms.js';
+import { editPersonModal, addRelativeModal, partnerLabel, partnersHeading } from '../forms.js';
 import { profilePhotoModal } from '../photo.js';
 import { createFamilyGraph } from '../familygraph.js';
 import {
@@ -404,13 +404,17 @@ async function showPanel(id, { quiet = false } = {}) {
   if (quiet && panel.hidden) return;
   const p = detail.person;
   const fact = (label, value) => (value ? html`<dt>${label}</dt><dd>${value}</dd>` : '');
-  const rel = (label, list) => (list.length
-    ? html`<div class="fam-group"><h3>${label}</h3><div class="mini-rels">${list.map((r) => html`
+  const partnerHead = partnersHeading(detail.partners);
+  const rel = (label, list, spouses = false) => (list.length
+    ? html`<div class="fam-group"><h3>${label}</h3><div class="mini-rels">${list.map((r) => {
+      const tag = spouses && partnerHead.each ? cap(partnerLabel(r.sex, r.kind, r.union_end_reason)) : '';
+      return html`
         <button class="mini-rel" data-person="${r.id}">${avatar(r, 'sm')}
           <span class="row-text"><span class="row-title">${r.display_name}</span>
           <span class="row-sub">${r.relationship === 'you' ? 'You' : [cap(r.relationship), r.life_span].filter(Boolean).join(' · ')}</span></span>
-          ${r.guess ? html`<span class="row-end"><span class="pill pill-guess" title="${r.guess_note || 'This link is a guess'}">?</span></span>` : ''}
-        </button>`)}</div></div>`
+          ${tag || r.guess ? html`<span class="row-end">${tag ? html`<span class="pill pill-soft">${tag}</span>` : ''}${r.guess ? html`<span class="pill pill-guess" title="${r.guess_note || 'This link is a guess'}">?</span>` : ''}</span>` : ''}
+        </button>`;
+    })}</div></div>`
     : '');
   const docs = detail.documents;
   const savedLeads = detail.leads.filter((l) => l.status !== 'dismissed');
@@ -445,7 +449,7 @@ async function showPanel(id, { quiet = false } = {}) {
       ? html`<button type="button" class="link-btn viewer-link" data-act="not-me">Not you? Change who you are</button>`
       : html`<button type="button" class="link-btn viewer-link" data-act="is-me">${icon('user')} This is me</button>`) : ''}
     ${rel('Parents', detail.parents)}
-    ${rel(detail.partners.length > 1 ? 'Partners' : 'Partner', detail.partners)}
+    ${rel(partnerHead.heading, detail.partners, true)}
     ${rel('Children', detail.children)}
     ${rel('Brothers and sisters', detail.siblings)}
     <div class="panel-block">

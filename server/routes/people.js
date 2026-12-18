@@ -144,7 +144,7 @@ function hintsFor(req, id, shape) {
   };
   const me = person(id);
   return {
-    missing: hints.missing.map((h) => ({ ...person(h.id), via: person(h.via_id), ex: h.ex }))
+    missing: hints.missing.map((h) => ({ ...person(h.id), via: person(h.via_id), ex: h.ex, union_kind: h.kind, union_end_reason: h.end }))
       .filter((h) => h.id && (me.can_edit || h.can_edit)),
     kids: hints.kids.map((g) => {
       const parent = person(g.parent_id);

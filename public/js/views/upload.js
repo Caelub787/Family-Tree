@@ -12,7 +12,7 @@ export async function render(app, { query }) {
   setHTML(app, html`
     <div class="page narrow">
       <div class="page-head"><h1>Add papers and photos</h1></div>
-      <p class="muted">Snap a photo of a letter, clipping or old picture, or pick files you already have. Scans and PDFs work too.
+      <p class="muted">Snap a photo of a letter, clipping or old picture, or pick ones already on your phone or computer. Scans and PDFs work too.
         For small writing, a close and sharp photo of just that part reads best.</p>
       <div class="dropzone" id="dropzone">
         <div class="upload-choices">
@@ -20,9 +20,13 @@ export async function render(app, { query }) {
             <input type="file" id="camera-input" accept="image/*" capture="environment">
             ${icon('camera')}<span>Take a photo</span><span class="small">One page at a time</span>
           </label>
-          <label class="big-choice">
+          <label class="big-choice photos">
+            <input type="file" id="photos-input" multiple accept="image/*,video/*">
+            ${icon('photo')}<span>From your photos</span><span class="small">Pick many at once</span>
+          </label>
+          <label class="big-choice files">
             <input type="file" id="file-input" multiple accept="${ACCEPT}">
-            ${icon('upload')}<span>Choose files</span><span class="small">Pick as many as you like<span class="drop-text">, or drop them here</span></span>
+            ${icon('upload')}<span>Choose files</span><span class="small">PDFs, scans and more<span class="drop-text">, or drop them here</span></span>
           </label>
         </div>
       </div>
@@ -86,7 +90,7 @@ export async function render(app, { query }) {
     files = files.concat([...list]);
     drawFiles();
   };
-  for (const input of [$('#file-input'), $('#camera-input')]) {
+  for (const input of [$('#file-input'), $('#camera-input'), $('#photos-input')]) {
     input.onchange = () => {
       addFiles(input.files);
       input.value = '';
