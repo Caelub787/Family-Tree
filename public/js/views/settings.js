@@ -114,6 +114,13 @@ export async function render(app) {
       </section>
 
       <section class="card">
+        <h2>Change history</h2>
+        <p class="muted small">Every change anyone makes is saved, with who made it and when. You can see exactly what was different and undo a change, or put one part back how it was.
+          Deleted photos and papers are kept for 90 days so an undo can bring them back.</p>
+        <a class="btn" href="#/history">${icon('refresh')} See all changes</a>
+      </section>
+
+      <section class="card">
         <h2>Family tree files</h2>
         <p class="muted small">Bring in trees from Ancestry, FamilySearch or MyHeritage. You can add several, and people who are already here get matched up instead of added twice.</p>
         <div class="action-row">

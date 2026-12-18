@@ -24,7 +24,8 @@ export async function render(app) {
         </div>
         ${appCard()}
         <div class="list">
-          ${isEditor() ? html`<a class="row" href="#/settings"><span class="row-text"><span class="row-title">Settings</span><span class="row-sub">Family accounts, AI, backups</span></span><span class="row-end">${icon('settings')}</span></a>` : ''}
+          ${isEditor() ? html`<a class="row" href="#/history"><span class="row-text"><span class="row-title">Change history</span><span class="row-sub">See every change and undo mistakes</span></span><span class="row-end">${icon('refresh')}</span></a>
+          <a class="row" href="#/settings"><span class="row-text"><span class="row-title">Settings</span><span class="row-sub">Family accounts, AI, backups</span></span><span class="row-end">${icon('settings')}</span></a>` : ''}
           <button class="row" id="sign-out"><span class="row-text"><span class="row-title">Sign out</span></span><span class="row-end">${icon('logout')}</span></button>
         </div>
       </div>`);
@@ -85,7 +86,8 @@ export async function render(app) {
 
       ${appCard()}
       <div class="list section">
-        ${isEditor() ? html`<a class="row" href="#/settings"><span class="row-text"><span class="row-title">Settings</span><span class="row-sub">Family accounts, AI, backups</span></span><span class="row-end">${icon('settings')}</span></a>` : ''}
+        ${isEditor() ? html`<a class="row" href="#/history"><span class="row-text"><span class="row-title">Change history</span><span class="row-sub">See every change and undo mistakes</span></span><span class="row-end">${icon('refresh')}</span></a>
+          <a class="row" href="#/settings"><span class="row-text"><span class="row-title">Settings</span><span class="row-sub">Family accounts, AI, backups</span></span><span class="row-end">${icon('settings')}</span></a>` : ''}
         <button class="row" id="sign-out"><span class="row-text"><span class="row-title">Sign out</span></span><span class="row-end">${icon('logout')}</span></button>
       </div>
     </div>`);

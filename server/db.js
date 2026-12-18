@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import Database from 'better-sqlite3';
 import { DATA_DIR, UPLOAD_DIR, THUMB_DIR, DB_PATH, AVATAR_DIR } from './config.js';
 
@@ -8,6 +9,11 @@ export const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 db.pragma('busy_timeout = 5000');
+
+// Every save someone makes is one "change". While a change is going on, this
+// holds its number, so the history triggers below know what to file it under.
+export const changeContext = new AsyncLocalStorage();
+db.function('audit_cs', () => changeContext.getStore()?.cs ?? null);
 
 // Each entry runs once, in order. Add new ones at the end; never edit old ones.
 const migrations = [
@@ -258,6 +264,43 @@ const migrations = [
   );
   CREATE INDEX merge_suggestions_other ON merge_suggestions(other_id);
   `,
+
+  // 7: the history of every change, so editors can see who did what and undo it.
+  `
+  CREATE TABLE changesets (
+    id INTEGER PRIMARY KEY,
+    at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    who TEXT NOT NULL DEFAULT '',
+    action TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    client TEXT NOT NULL DEFAULT '',
+    undoes INTEGER,
+    undone_by INTEGER
+  );
+  CREATE TABLE change_log (
+    id INTEGER PRIMARY KEY,
+    changeset INTEGER NOT NULL,
+    tbl TEXT NOT NULL,
+    row_key TEXT NOT NULL,
+    op TEXT NOT NULL,
+    old TEXT,
+    new TEXT,
+    p1 INTEGER,
+    p2 INTEGER,
+    doc INTEGER
+  );
+  CREATE INDEX change_log_cs ON change_log(changeset);
+  CREATE INDEX change_log_row ON change_log(tbl, row_key);
+  CREATE INDEX change_log_p1 ON change_log(p1);
+  CREATE INDEX change_log_p2 ON change_log(p2);
+  CREATE INDEX change_log_doc ON change_log(doc);
+  CREATE TABLE trash_files (
+    name TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+  `,
 ];
 
 function migrate() {
@@ -270,6 +313,65 @@ function migrate() {
   }
 }
 migrate();
+
+// What the history keeps. "quiet" columns change on their own (timestamps, the
+// AI's progress) and don't count as a change by themselves. "refs" say which
+// people and paper a row is about, so each page can show its own history.
+export const AUDIT_TABLES = {
+  people: { quiet: ['created_at', 'updated_at'], refs: { p1: 'id' } },
+  parent_child: { refs: { p1: 'parent_id', p2: 'child_id' } },
+  partnerships: { refs: { p1: 'person1_id', p2: 'person2_id' } },
+  documents: {
+    quiet: ['created_at', 'updated_at', 'ai_status', 'ai_error', 'ai_updated_at', 'has_thumb', 'width', 'height', 'file_hash'],
+    refs: { doc: 'id' },
+  },
+  document_people: { refs: { p1: 'person_id', doc: 'document_id' } },
+  document_notes: { refs: { doc: 'document_id' } },
+  leads: { refs: { p1: 'person_id' } },
+  import_sources: { quiet: ['imported_at', 'file_name'], refs: { p1: 'person_id' } },
+  merge_suggestions: { refs: { p1: 'person_id', p2: 'other_id' } },
+  settings: { only: "key != 'join_code'" },
+  users: { quiet: ['last_seen_at', 'created_at'], refs: { p1: 'person_id' } },
+};
+// Never copied into the history.
+const SECRET_COLUMNS = /hash|password|secret|token|session/i;
+
+export function auditColumns(tbl) {
+  return db.prepare(`PRAGMA table_info(${tbl})`).all().filter((c) => !SECRET_COLUMNS.test(c.name));
+}
+
+// Made fresh at every start, so columns added later are always included.
+function installHistoryTriggers() {
+  for (const [tbl, cfg] of Object.entries(AUDIT_TABLES)) {
+    const cols = auditColumns(tbl);
+    const names = cols.map((c) => c.name);
+    const pk = cols.filter((c) => c.pk).sort((a, b) => a.pk - b.pk).map((c) => c.name);
+    const obj = (r) => `json_object(${names.map((n) => `'${n}', ${r}.${n}`).join(', ')})`;
+    const key = (r) => (pk.length === 1 ? `CAST(${r}.${pk[0]} AS TEXT)` : `json_array(${pk.map((n) => `${r}.${n}`).join(', ')})`);
+    const refs = (r) => ['p1', 'p2', 'doc'].map((k) => (cfg.refs?.[k] ? `${r}.${cfg.refs[k]}` : 'NULL')).join(', ');
+    const loud = names.filter((n) => !(cfg.quiet || []).includes(n));
+    const changed = loud.map((n) => `old.${n} IS NOT new.${n}`).join(' OR ');
+    const only = (r) => (cfg.only ? ` AND ${cfg.only.replace(/\bkey\b/g, `${r}.key`)}` : '');
+    const insert = (op, oldJ, newJ, r) => `INSERT INTO change_log(changeset, tbl, row_key, op, old, new, p1, p2, doc)
+      VALUES (audit_cs(), '${tbl}', ${key(r)}, '${op}', ${oldJ}, ${newJ}, ${refs(r)});`;
+    db.exec(`
+      DROP TRIGGER IF EXISTS history_${tbl}_insert;
+      DROP TRIGGER IF EXISTS history_${tbl}_update;
+      DROP TRIGGER IF EXISTS history_${tbl}_delete;
+      CREATE TRIGGER history_${tbl}_insert AFTER INSERT ON ${tbl} WHEN audit_cs() IS NOT NULL${only('new')} BEGIN
+        ${insert('insert', 'NULL', obj('new'), 'new')}
+      END;
+      CREATE TRIGGER history_${tbl}_update AFTER UPDATE ON ${tbl} WHEN audit_cs() IS NOT NULL AND (${changed})${only('new')} BEGIN
+        ${insert('update', obj('old'), obj('new'), 'new')}
+      END;
+      CREATE TRIGGER history_${tbl}_delete AFTER DELETE ON ${tbl} WHEN audit_cs() IS NOT NULL${only('old')} BEGIN
+        ${insert('delete', obj('old'), 'NULL', 'old')}
+      END;`);
+  }
+}
+installHistoryTriggers();
+// Changes that ended up saving nothing.
+db.prepare('DELETE FROM changesets WHERE NOT EXISTS (SELECT 1 FROM change_log WHERE changeset = changesets.id)').run();
 
 // Any AI work that was running when the server stopped will never finish.
 db.prepare(`UPDATE jobs SET status = 'error', error = 'The server restarted before this finished. Please try again.',

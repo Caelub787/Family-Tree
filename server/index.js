@@ -12,6 +12,8 @@ import aiRoutes from './routes/ai.js';
 import adminRoutes from './routes/admin.js';
 import placeRoutes from './routes/places.js';
 import importRoutes from './routes/imports.js';
+import historyRoutes from './routes/history.js';
+import { historyMiddleware, emptyOldTrash } from './services/history.js';
 import { warmUp as warmUpPlaces } from './services/places.js';
 import { fillMemoryGaps } from './services/memory.js';
 
@@ -53,6 +55,9 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// Every save is kept in the history, and every open page hears about it.
+app.use('/api', historyMiddleware);
+
 app.post('/api/login', login);
 app.post('/api/logout', logout);
 app.post('/api/join', join);
@@ -63,6 +68,7 @@ app.use('/api', documentRoutes);
 app.use('/api', aiRoutes);
 app.use('/api', placeRoutes);
 app.use('/api', importRoutes);
+app.use('/api', historyRoutes);
 app.use(filesRouter);
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
@@ -132,3 +138,13 @@ app.listen(PORT, () => {
 
 // Fingerprint older files and save earlier readings into the AI's memory, in the background.
 setTimeout(() => fillMemoryGaps().catch((err) => console.error('Reading memory check failed:', err)), 2000);
+// Files removed more than 90 days ago (and not brought back by an undo) are cleared out now and then.
+const clearTrash = () => {
+  try {
+    emptyOldTrash();
+  } catch (err) {
+    console.error('Could not clear old files:', err);
+  }
+};
+setTimeout(clearTrash, 10000);
+setInterval(clearTrash, 24 * 60 * 60 * 1000).unref();

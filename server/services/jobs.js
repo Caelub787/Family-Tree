@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { db, parseJSON } from '../db.js';
+import { runAsChange } from './history.js';
 
 // AI work runs in the background so a slow answer never times out the web page.
 // "background" is for document reading and research, "interactive" for chat,
@@ -27,7 +28,7 @@ function pump(laneName) {
   while (lane.running < lane.max && lane.items.length) {
     const item = lane.items.shift();
     lane.running++;
-    execute(item).finally(() => {
+    runAsChange({ who: 'AI helper', action: 'AI' }, () => execute(item)).finally(() => {
       lane.running--;
       pump(laneName);
     });

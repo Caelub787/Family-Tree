@@ -121,6 +121,25 @@ export function shortDate(value) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+// "5 minutes ago", "yesterday", or a date for anything older than a week.
+export function timeAgo(value) {
+  if (!value) return '';
+  let s = String(value);
+  if (/^\d{4}-\d\d-\d\d \d/.test(s)) s = `${s.replace(' ', 'T')}Z`;
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '';
+  const secs = Math.max(0, (Date.now() - d.getTime()) / 1000);
+  if (secs < 60) return 'just now';
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return mins === 1 ? 'a minute ago' : `${mins} minutes ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return hours === 1 ? 'an hour ago' : `${hours} hours ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days} days ago`;
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
 // What to say after asking the AI to read everything it has not read yet.
 export function readAllMessage({ queued = 0, remembered = 0 } = {}) {
   const parts = [];

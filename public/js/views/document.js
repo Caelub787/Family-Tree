@@ -7,6 +7,9 @@ import {
 import { dateField } from '../datefield.js';
 import { addPersonToDocModal, mountNotes } from '../docpeople.js';
 import { useAsPhotoModal } from '../photo.js';
+import {
+  authorToggle, wireAuthorToggle, loadAuthors, byNote, byRow, blameHtml,
+} from '../authors.js';
 
 let stop = null;
 
@@ -25,9 +28,10 @@ function viewer(d) {
 export async function render(app, { params }) {
   stop?.();
   const id = Number(params[0]);
-  const {
+  const [{
     document: d, prev_id: prevId, next_id: nextId, can_edit: canEdit, uploaded_by: uploadedBy, notes = [],
-  } = await api.get(`/api/documents/${id}`);
+  }, authors] = await Promise.all([api.get(`/api/documents/${id}`), loadAuthors('documents', id)]);
+  const fieldsBy = authors?.fields || {};
   const family = isFamily();
   const linkedIds = d.people.map((p) => p.id);
   const suggestions = (d.ai_people || []).filter((s) => s.person_id && !linkedIds.includes(s.person_id));
@@ -56,12 +60,15 @@ export async function render(app, { params }) {
           <div class="doc-kind">${docIcon(d.doc_type)} ${d.doc_type_label}${d.is_private ? html` <span class="badge badge-private">Private</span>` : ''}</div>
           <h1>${d.title}</h1>
           <div class="muted">${[d.date_text, d.place].filter(Boolean).join(' · ')}</div>
-          ${uploadedBy ? html`<div class="muted small">Added by ${uploadedBy}</div>` : ''}
+          ${authors?.added ? byNote(authors.added, 'Added') : uploadedBy ? html`<div class="muted small">Added by ${uploadedBy}</div>` : ''}
+          ${byRow(fieldsBy, [['title', 'Title'], ['doc_type', 'Kind'], ['date_text', 'Date'], ['place', 'Place'], ['is_private', 'Private']])}
           ${canEdit ? html`<div class="action-row" style="margin-top:10px">
             <button class="btn btn-small" id="edit-doc">${icon('edit')} Edit details</button>
             ${d.is_image && (d.view_url || d.thumb_url) && d.people.length ? html`<button class="btn btn-small" id="use-photo">${icon('photo')} Use as their photo</button>` : ''}
+            ${isEditor() ? html`<a class="btn btn-small" href="#/history?doc=${d.id}">${icon('refresh')} History</a>` : ''}
             <button class="btn btn-small btn-danger-ghost" id="delete-doc">${icon('trash')} Delete</button>
           </div>` : ''}
+          ${authorToggle()}
 
           ${d.needs_names ? html`<div class="notice notice-who">
             <span class="who-mark">?</span>
@@ -74,6 +81,7 @@ export async function render(app, { params }) {
             <h3>Who is in it</h3>
             <div class="chip-row">
               ${d.people.length ? d.people.map((p) => html`<span class="chip ${canEdit ? '' : 'chip-plain'}"><a href="#/person/${p.id}">${p.name}</a>
+                ${authors?.tags?.[p.id] ? html`<small class="chip-by" title="Linked by ${authors.tags[p.id].who}">by ${authors.tags[p.id].who}</small>` : ''}
                 ${canEdit ? html`<button data-unlink="${p.id}" aria-label="Remove ${p.name}">✕</button>` : ''}</span>`)
                 : html`<span class="muted small">No one linked yet.</span>`}
             </div>
@@ -91,7 +99,9 @@ export async function render(app, { params }) {
             <div id="doc-notes"></div>
           </div>` : ''}
 
-          ${d.description ? html`<div class="section"><h3>Notes</h3><div class="prose">${renderRichText(d.description)}</div></div>` : ''}
+          ${d.description ? html`<div class="section"><h3>Notes</h3>${authors?.lines?.description
+            ? blameHtml(authors.lines.description, { rich: true })
+            : html`<div class="prose">${renderRichText(d.description)}</div>`}</div>` : ''}
 
           ${showAiBox ? html`<div class="ai-box">
             <div class="ai-box-head">
@@ -127,7 +137,9 @@ export async function render(app, { params }) {
               ${canEdit ? html`<button class="link-btn" id="edit-text">${d.transcription ? 'Edit' : 'Type it in'}</button>` : ''}
             </div>
             <div id="transcription">
-              ${d.transcription ? html`<div class="transcription">${d.transcription}</div>` : html`<p class="muted small">Nobody has typed this one out yet.</p>`}
+              ${d.transcription
+                ? (authors?.lines?.transcription ? html`<div class="transcription transcription-blame">${blameHtml(authors.lines.transcription)}</div>` : html`<div class="transcription">${d.transcription}</div>`)
+                : html`<p class="muted small">Nobody has typed this one out yet.</p>`}
             </div>
           </div>
         </div>
@@ -135,6 +147,7 @@ export async function render(app, { params }) {
     </div>`);
 
   const refresh = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
+  wireAuthorToggle(refresh);
   const img = $('.viewer-image');
   if (img) img.onclick = () => img.classList.toggle('zoomed');
 
@@ -239,7 +252,7 @@ export async function render(app, { params }) {
   if (!canEdit) return () => stop?.();
 
   $('#edit-text').onclick = () => {
-    setHTML($('#transcription'), html`<form class="form" id="text-form">
+    setHTML($('#transcription'), html`<form class="form" id="text-form" data-live-hold>
       <textarea name="transcription" rows="14">${d.transcription}</textarea>
       <div class="form-actions"><button type="button" class="btn" id="cancel-text">Cancel</button>
       <button class="btn btn-primary">Save</button></div></form>`);

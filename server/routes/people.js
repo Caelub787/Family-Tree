@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { Router } from 'express';
@@ -16,6 +15,7 @@ import { listDocuments } from '../services/documents.js';
 import { relationsTo } from '../services/kinship.js';
 import { canEditPerson, canDeletePerson, canUseAI } from '../services/permissions.js';
 import { insertPerson } from '../services/placement.js';
+import { trashFile, keepChange } from '../services/history.js';
 
 const router = Router();
 
@@ -264,11 +264,12 @@ router.put('/parent-links', requireFamily, (req, res) => {
 // Profile photos. The browser sends a square crop; we store a small copy.
 const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1 } });
 
+// Old photos are kept for a while, so undoing a change can bring them back.
 function removeAvatar(fileName) {
-  if (fileName) fs.rm(path.join(AVATAR_DIR, path.basename(fileName)), { force: true }, () => {});
+  if (fileName) trashFile(path.basename(fileName), 'avatar');
 }
 
-router.post('/people/:id/photo', requireFamily, photoUpload.single('photo'), async (req, res) => {
+router.post('/people/:id/photo', requireFamily, keepChange(photoUpload.single('photo')), async (req, res) => {
   const id = idParam(req.params.id);
   const person = mustGetPerson(id);
   mustEdit(req, person);

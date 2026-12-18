@@ -8,8 +8,20 @@ export class ApiError extends Error {
   }
 }
 
+// One id per open tab. The server sends it back with live updates, so a tab
+// knows which changes it made itself and doesn't reload for them.
+function makeClientId() {
+  let id = sessionStorage.getItem('client-id');
+  if (!id) {
+    id = (crypto.randomUUID?.() || `${Date.now()}-${Math.random()}`).replace(/[^\w-]/g, '').slice(0, 40);
+    sessionStorage.setItem('client-id', id);
+  }
+  return id;
+}
+export const clientId = makeClientId();
+
 async function request(method, url, body) {
-  const opts = { method, headers: {}, credentials: 'same-origin' };
+  const opts = { method, headers: { 'X-Client': clientId }, credentials: 'same-origin' };
   // Who a visitor said they are ("Who are you?"), so labels read "your mother".
   // The server ignores it for family accounts.
   const viewer = localStorage.getItem('viewer-person');
@@ -48,6 +60,7 @@ export function uploadWithProgress(url, formData, onProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url);
+    xhr.setRequestHeader('X-Client', clientId);
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total);
     xhr.onload = () => {
       let data = null;

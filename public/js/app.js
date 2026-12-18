@@ -13,6 +13,8 @@ import * as meView from './views/me.js';
 import * as placeView from './views/place.js';
 import * as sortView from './views/sort.js';
 import * as importView from './views/import.js';
+import * as historyView from './views/history.js';
+import { liveSettingsChanged } from './live.js';
 import { installDatePickers } from './datefield.js';
 import { installPlacePickers } from './placefield.js';
 import { startInstallWatch } from './install.js';
@@ -29,6 +31,7 @@ export async function loadSettings() {
   $('#app-title')?.setAttribute('content', t.length <= 14 ? t : 'Family Tree');
   $('#site-title').textContent = state.settings.site_title;
   drawNav();
+  liveSettingsChanged();
   return state.settings;
 }
 
@@ -41,21 +44,65 @@ export const canChat = () => aiReady() && (canUseAI() || !!state.settings?.visit
 export const needsPlacing = () => !!me() && !me().person_id;
 
 // need: 'family' (any signed in family account or editor), 'editor', 'account' (a personal account)
+// live: false means the page does not redraw itself when someone else changes
+// something, because you are in the middle of a step by step task there.
 const routes = [
   { path: /^\/?$/, view: treeView, nav: 'tree', fab: true },
   { path: /^\/people$/, view: peopleView, nav: 'people', fab: true },
   { path: /^\/person\/(\d+)$/, view: personView, nav: 'people', fab: true },
   { path: /^\/documents$/, view: documentsView, nav: 'documents', fab: true },
   { path: /^\/document\/(\d+)$/, view: documentView, nav: 'documents' },
-  { path: /^\/upload$/, view: uploadView, nav: 'documents', need: 'family' },
-  { path: /^\/assistant$/, view: assistantView, nav: 'assistant' },
+  { path: /^\/upload$/, view: uploadView, nav: 'documents', need: 'family', live: false },
+  { path: /^\/assistant$/, view: assistantView, nav: 'assistant', live: false },
   { path: /^\/settings$/, view: settingsView, nav: 'me', need: 'editor' },
-  { path: /^\/(login|join)$/, view: loginView, nav: 'me', open: true },
+  { path: /^\/(login|join)$/, view: loginView, nav: 'me', open: true, live: false },
   { path: /^\/me$/, view: meView, nav: 'me', need: 'family' },
-  { path: /^\/place$/, view: placeView, nav: 'me', need: 'account' },
-  { path: /^\/sort$/, view: sortView, nav: 'documents', need: 'family' },
-  { path: /^\/import$/, view: importView, nav: 'people', need: 'editor' },
+  { path: /^\/place$/, view: placeView, nav: 'me', need: 'account', live: false },
+  { path: /^\/sort$/, view: sortView, nav: 'documents', need: 'family', live: false },
+  { path: /^\/import$/, view: importView, nav: 'people', need: 'editor', live: false },
+  { path: /^\/history$/, view: historyView, nav: 'me', need: 'editor' },
 ];
+
+function currentRoute() {
+  const hash = location.hash.replace(/^#/, '').split('#')[0] || '/';
+  const [path] = hash.split('?');
+  let match = null;
+  const found = routes.find((r) => (match = path.match(r.path)));
+  return { found, match };
+}
+
+// Someone else saved a change. Redraw the page you are on, keeping your place.
+// Returns true if what is on screen actually changed.
+export async function liveRefresh(change) {
+  const { found } = currentRoute();
+  if (!found) return false;
+  if (!allowed(found)) {
+    // Like losing editor rights while on an editors only page.
+    await route();
+    return true;
+  }
+  if (found.live === false) return false;
+  if (found.view.live) {
+    const handled = found.view.live(change);
+    if (handled === true) {
+      const tables = change.tables || [];
+      return ['*', 'people', 'parent_child', 'partnerships'].some((t) => tables.includes(t));
+    }
+    if (handled === 'skip') return false;
+  }
+  const app = $('#app');
+  const before = app.innerHTML;
+  const y = window.scrollY;
+  await route();
+  // Parts of some pages load a moment later, so put the scroll back a few times.
+  const restore = () => {
+    if (window.scrollY < y) window.scrollTo(0, y);
+  };
+  restore();
+  setTimeout(restore, 250);
+  setTimeout(restore, 700);
+  return app.innerHTML !== before;
+}
 
 function drawNav() {
   const s = state.settings;

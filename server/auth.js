@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { EDIT_PASSWORD, SITE_PASSWORD, SESSION_SECRET, IS_PROD } from './config.js';
-import { db, getSetting } from './db.js';
+import { db, getSetting, changeContext } from './db.js';
 
 const scrypt = promisify(crypto.scrypt);
 const COOKIE = 'ft_auth';
@@ -205,6 +205,9 @@ export async function join(req, res) {
   const info = db.prepare('INSERT INTO users (username, display_name, pass_hash, role) VALUES (?, ?, ?, ?)')
     .run(username, displayName, passHash, role);
   const user = findUser.get(Number(info.lastInsertRowid));
+  // The history shows the new person as who did this.
+  const change = changeContext.getStore();
+  if (change) change.who = displayName || username;
   attempts.delete(req.ip);
   signInUser(res, user);
   res.status(201).json({ ok: true, role, user: publicUser(user) });

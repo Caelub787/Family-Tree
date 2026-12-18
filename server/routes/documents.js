@@ -13,6 +13,7 @@ import {
 import {
   guessMime, newStoredName, processUpload, removeStoredFiles, uploadPath, thumbPath, viewPath, needsViewCopy,
 } from '../services/files.js';
+import { trashFile, keepChange } from '../services/history.js';
 import { queueDocumentReading, recallInto } from '../services/ai.js';
 import { hashFile, recall } from '../services/memory.js';
 import { BUDGET_MESSAGE } from '../services/usage.js';
@@ -77,7 +78,7 @@ router.get('/documents/:id', requireView, (req, res) => {
 
 // Upload one or many files. Optional fields: doc_type, people (comma separated ids),
 // is_private, date_text, place, description, ai_read ("1" to have the AI read them).
-router.post('/documents', requireFamily, upload.array('files', 200), async (req, res) => {
+router.post('/documents', requireFamily, keepChange(upload.array('files', 200)), async (req, res) => {
   const files = req.files || [];
   if (!files.length) throw httpError(400, 'No files were received.');
   const peopleIds = String(req.body.people || '')
@@ -167,7 +168,8 @@ router.delete('/documents/:id', requireFamily, (req, res) => {
     db.prepare('UPDATE people SET photo_doc_id = NULL WHERE photo_doc_id = ?').run(id);
     db.prepare('DELETE FROM documents WHERE id = ?').run(id);
   })();
-  removeStoredFiles(d.file_name);
+  // The file is kept for a while, so undoing the delete can bring it back.
+  trashFile(d.file_name, 'upload');
   res.json({ ok: true });
 });
 

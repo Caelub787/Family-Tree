@@ -10,6 +10,8 @@ import {
 } from '../viewer.js';
 
 let chart = null;
+// Whose card is open in the side panel, so live updates can refresh it.
+let panelId = null;
 // Links someone marked as a guess: "child|parent" and "a|b" for couples.
 let guesses = { parents: new Set(), spouses: new Set() };
 
@@ -225,7 +227,33 @@ export async function render(app, { query }) {
 
   return () => {
     chart = null;
+    panelId = null;
   };
+}
+
+// Someone else changed something. Update the tree in place so the spot you
+// scrolled or zoomed to stays put, and refresh the open card quietly.
+export function live() {
+  if (!chart) return false;
+  (async () => {
+    let people;
+    try {
+      ({ people } = await api.get('/api/tree'));
+    } catch {
+      return;
+    }
+    if (!chart) return;
+    if (!people.length) {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      return;
+    }
+    readGuesses(people);
+    chart.updateData(people);
+    updateTree({ tree_position: 'inherit' });
+    const panel = $('#person-panel');
+    if (panelId && panel && !panel.hidden) showPanel(panelId, { quiet: true });
+  })();
+  return true;
 }
 
 function selectPerson(id, { recenter = true, openPanel = true } = {}) {
@@ -237,7 +265,10 @@ function selectPerson(id, { recenter = true, openPanel = true } = {}) {
     centerOnMain();
   }
   if (openPanel) showPanel(id);
-  else $('#person-panel').hidden = true;
+  else {
+    $('#person-panel').hidden = true;
+    panelId = null;
+  }
 }
 
 async function refreshTree(focusId) {
@@ -285,20 +316,27 @@ function dragToClose(panel, grip, onClose) {
   grip.onpointercancel = end;
 }
 
-async function showPanel(id) {
+async function showPanel(id, { quiet = false } = {}) {
   const panel = $('#person-panel');
   if (!panel) return;
-  panel.hidden = false;
-  setHTML(panel, html`<div class="panel-top"><div class="sheet-handle"></div></div><div class="loading"><span class="spinner"></span></div>`);
+  panelId = String(id);
+  const keepScroll = quiet ? panel.scrollTop : 0;
+  if (!quiet) {
+    panel.hidden = false;
+    setHTML(panel, html`<div class="panel-top"><div class="sheet-handle"></div></div><div class="loading"><span class="spinner"></span></div>`);
+  }
   let detail;
   try {
     detail = await api.get(`/api/people/${id}`);
   } catch (err) {
-    showError(err);
+    if (!quiet) showError(err);
     panel.hidden = true;
+    panelId = null;
     return;
   }
-  if (!$('#person-panel')) return;
+  // Gone, or the panel moved on to someone else while this was loading.
+  if (!$('#person-panel') || panelId !== String(id)) return;
+  if (quiet && panel.hidden) return;
   const p = detail.person;
   const fact = (label, value) => (value ? html`<dt>${label}</dt><dd>${value}</dd>` : '');
   const rel = (label, list) => (list.length
@@ -354,10 +392,11 @@ async function showPanel(id) {
       ${savedLeads.length ? html`<p class="muted small">${savedLeads.length} possible ${savedLeads.length === 1 ? 'record' : 'records'} found online. <a href="#/person/${p.id}#leads">See them</a></p>` : ''}
     </div>
   `);
-  panel.scrollTop = 0;
-  centerOnMain(400);
+  panel.scrollTop = keepScroll;
+  if (!quiet) centerOnMain(400);
   const closePanel = () => {
     panel.hidden = true;
+    panelId = null;
     centerOnMain(400);
   };
   $('.panel-close', panel).onclick = closePanel;

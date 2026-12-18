@@ -11,6 +11,9 @@ import {
 import { profilePhotoModal } from '../photo.js';
 import { canPickViewer, chooseViewer, clearViewer } from '../viewer.js';
 import { maybeSameCard, wireMaybeSame, findDoubleModal } from '../doubles.js';
+import {
+  authorToggle, wireAuthorToggle, loadAuthors, byNote, byRow, blameHtml,
+} from '../authors.js';
 
 let stopWatching = null;
 
@@ -30,15 +33,22 @@ export function unionText(r) {
 
 export async function render(app, { params, query }) {
   const id = Number(params[0]);
-  const detail = await api.get(`/api/people/${id}`);
+  const [detail, authors] = await Promise.all([api.get(`/api/people/${id}`), loadAuthors('people', id)]);
   const p = detail.person;
+  // Who last changed each part, when "Show who edited what" is on.
+  const by = { ...(authors?.fields || {}) };
+  const photoBy = [by.avatar_file, by.photo_doc_id].filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
+  delete by.avatar_file;
+  delete by.photo_doc_id;
+  if (photoBy) by.photo = photoBy;
+  const links = authors?.links || {};
   const editor = isEditor();
   const family = isFamily();
   const user = me();
   const canClaim = !!user && !user.person_id && p.living && !detail.account_name;
-  const fact = (label, value) => (value ? html`<dt>${label}</dt><dd>${value}</dd>` : '');
+  const fact = (label, value, key) => (value ? html`<dt>${label}</dt><dd>${value}${byNote(by[key])}</dd>` : '');
   // Places open in the phone's map app.
-  const placeFact = (label, value) => (value ? html`<dt>${label}</dt><dd><a class="place-link" href="${mapUrl(value)}" target="_blank" rel="noopener">${value}</a></dd>` : '');
+  const placeFact = (label, value, key) => (value ? html`<dt>${label}</dt><dd><a class="place-link" href="${mapUrl(value)}" target="_blank" rel="noopener">${value}</a>${byNote(by[key])}</dd>` : '');
 
   const relGroup = (label, list, relation) => (list.length ? html`
     <div class="fam-group">
@@ -54,6 +64,7 @@ export async function render(app, { params, query }) {
             <span class="row-end">${kindTag ? html`<span class="pill pill-soft">${kindTag}</span>` : ''}${r.guess ? html`<span class="pill pill-guess" title="This link is a guess">? Guess</span>` : ''}</span>
           </a>
           ${union ? html`<div class="fam-note">${union}</div>` : ''}
+          ${links[r.id] ? html`<div class="fam-note">${byNote(links[r.id], 'Linked')}</div>` : ''}
           ${relation === 'spouse' && r.union_notes ? html`<div class="fam-note muted">${r.union_notes}</div>` : ''}
           ${r.guess && r.guess_note ? html`<div class="guess-why"><strong>Why we think so:</strong> ${r.guess_note}</div>` : ''}
           ${detail.can_edit && relation ? html`<div class="fam-tools">
@@ -89,7 +100,9 @@ export async function render(app, { params, query }) {
             ${detail.account_name && !detail.is_me ? html`<span class="pill pill-teal">${icon('check')} On the site</span>` : ''}
           </div>
           ${canPickViewer() && detail.is_me ? html`<button type="button" class="link-btn" data-act="not-me">Not you? Change who you are</button>` : ''}
-          ${detail.added_by ? html`<div class="muted small">Added by ${detail.added_by}</div>` : ''}
+          ${authors?.added ? byNote(authors.added, 'Added') : detail.added_by ? html`<div class="muted small">Added by ${detail.added_by}</div>` : ''}
+          ${byRow(by, [['first_name', 'First name'], ['middle_name', 'Middle name'], ['last_name', 'Last name'], ['maiden_name', 'Maiden name'],
+            ['nickname', 'Nickname'], ['sex', 'Sex'], ['living', 'Living'], ['photo', 'Photo']])}
           <div class="action-row">
             <a class="btn btn-small" href="#/?person=${p.id}">${icon('tree')} In the tree</a>
             ${canClaim ? html`<button class="btn btn-small btn-clay" data-act="claim">${icon('user')} This is me</button>` : ''}
@@ -99,8 +112,10 @@ export async function render(app, { params, query }) {
             ${family ? html`<a class="btn btn-small" href="#/upload?person=${p.id}">${icon('camera')} Add papers</a>` : ''}
             ${detail.can_edit ? html`<button class="btn btn-small" data-act="photo">${icon('photo')} ${p.photo_url ? 'Change photo' : 'Add photo'}</button>` : ''}
             ${editor ? html`<button class="btn btn-small" data-act="home" title="The tree opens on this person">${icon('home')} Make home</button>` : ''}
+            ${editor ? html`<a class="btn btn-small" href="#/history?person=${p.id}">${icon('refresh')} History</a>` : ''}
             ${detail.can_delete ? html`<button class="btn btn-small btn-danger-ghost" data-act="delete">${icon('trash')} Delete</button>` : ''}
           </div>
+          ${authorToggle()}
         </div>
       </div>
 
@@ -112,15 +127,15 @@ export async function render(app, { params, query }) {
           ${hasFacts ? html`<section class="card">
             <h2>Life</h2>
             <dl class="facts">
-              ${fact('Born', p.birth_date)}
-              ${placeFact('Birth place', p.birth_place)}
-              ${fact('Died', p.death_date)}
-              ${placeFact('Death place', p.death_place)}
-              ${placeFact('Buried', p.burial_place)}
-              ${fact('Work', p.occupation)}
+              ${fact('Born', p.birth_date, 'birth_date')}
+              ${placeFact('Birth place', p.birth_place, 'birth_place')}
+              ${fact('Died', p.death_date, 'death_date')}
+              ${placeFact('Death place', p.death_place, 'death_place')}
+              ${placeFact('Buried', p.burial_place, 'burial_place')}
+              ${fact('Work', p.occupation, 'occupation')}
               ${names.length ? html`<dt>Other names</dt><dd><ul class="name-list">${names.map((n) => html`<li>
                 <strong>${n.name}</strong> <span class="muted small">${NAME_TYPES[n.type] || 'Other name'}${n.date ? `, ${n.date}` : ''}</span>
-                ${n.note ? html`<div class="small">${n.note}</div>` : ''}</li>`)}</ul></dd>` : ''}
+                ${n.note ? html`<div class="small">${n.note}</div>` : ''}</li>`)}</ul>${byNote(by.other_names)}</dd>` : ''}
             </dl>
           </section>` : ''}
           <section class="card">
@@ -136,6 +151,7 @@ export async function render(app, { params, query }) {
           ${showHomes ? html`<section class="card">
             <div class="section-head"><h2>Places they lived</h2>
               ${detail.can_edit ? html`<button class="btn btn-small btn-soft" data-act="add-home">${icon('plus')} Add a place</button>` : ''}</div>
+            ${homes.length ? byRow(by, [['residences', 'Last change']]) : ''}
             ${homes.length ? html`<ul class="homes">${homes.map((h) => {
               const where = [h.address, h.place].filter(Boolean).join(', ');
               const when = h.from && h.to ? `${h.from} to ${h.to}` : h.from ? `From ${h.from}` : h.to ? `Until ${h.to}` : '';
@@ -156,7 +172,9 @@ export async function render(app, { params, query }) {
           </section>` : ''}
         </div>
         <div>
-          ${p.bio ? html`<section class="card"><h2>Their story</h2><div class="prose">${renderRichText(p.bio)}</div></section>` : ''}
+          ${p.bio ? html`<section class="card"><h2>Their story</h2>${authors?.lines?.bio
+            ? blameHtml(authors.lines.bio, { rich: true })
+            : html`<div class="prose">${renderRichText(p.bio)}</div>`}</section>` : ''}
           <section class="${p.bio ? 'section' : ''}">
             <div class="section-head">
               <h2>Papers and photos <span class="count">${detail.documents.length}</span></h2>
@@ -232,6 +250,7 @@ function wire(app, detail) {
   on('[data-act=relative]', () => addRelativeModal(detail, { onSaved: rerender }));
   on('[data-act=double]', () => findDoubleModal(p, { onDone: rerender }));
   wireMaybeSame(app, p.id, rerender);
+  wireAuthorToggle(rerender);
   on('[data-act=pick-me]', () => chooseViewer(p.id));
   on('[data-act=not-me]', () => clearViewer());
   on('[data-act=claim]', async () => {

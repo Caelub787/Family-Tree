@@ -7,6 +7,7 @@ import { requireEditor } from '../auth.js';
 import { httpError, shapePerson, displayName } from '../services/people.js';
 import { importGedcomFiles } from '../services/gedcom.js';
 import { mergePeople, findDoubles } from '../services/merge.js';
+import { keepChange, setChangeInfo } from '../services/history.js';
 
 const router = Router();
 // A few files at a time. Most Ancestry files are a few megabytes.
@@ -27,7 +28,7 @@ function readText(buf) {
   return buf.toString('utf8');
 }
 
-router.post('/import/gedcom', requireEditor, gedUpload.fields([{ name: 'files', maxCount: 10 }, { name: 'file', maxCount: 1 }]), (req, res) => {
+router.post('/import/gedcom', requireEditor, keepChange(gedUpload.fields([{ name: 'files', maxCount: 10 }, { name: 'file', maxCount: 1 }])), (req, res) => {
   const uploads = [...(req.files?.files || []), ...(req.files?.file || [])];
   if (!uploads.length) throw httpError(400, 'Please choose one or more .ged files.');
   const files = uploads.map((f) => {
@@ -37,7 +38,9 @@ router.post('/import/gedcom', requireEditor, gedUpload.fields([{ name: 'files', 
     }
     return { name: f.originalname, text };
   });
-  res.json(importGedcomFiles(files, { userId: req.user?.id || null }));
+  const report = importGedcomFiles(files, { userId: req.user?.id || null });
+  setChangeInfo({ summary: `Brought in ${files.map((f) => f.name).join(', ')} (${report.added} added, ${report.linked} matched)` });
+  res.json(report);
 });
 
 /* ---------- Checking the results ---------- */
@@ -143,6 +146,7 @@ router.get('/import/review', requireEditor, (req, res) => {
 
 // Look over everyone already on the tree for doubles.
 router.post('/import/check-tree', requireEditor, (req, res) => {
+  setChangeInfo({ summary: 'Looked for people on the tree twice' });
   res.json(findDoubles());
 });
 
@@ -154,13 +158,18 @@ router.post('/merge-suggestions/:id/merge', requireEditor, (req, res) => {
   const keepId = Number(req.body?.keep_id);
   if (keepId === s.person_id) [keep, drop] = [s.person_id, s.other_id];
   else if (!keepId && db.prepare('SELECT 1 FROM users WHERE person_id = ?').get(drop)) [keep, drop] = [drop, keep];
+  const names = [keep, drop].map((id) => displayName(db.prepare('SELECT * FROM people WHERE id = ?').get(id)));
   const report = mergePeople(keep, drop);
+  setChangeInfo({ summary: `Joined ${names[1]} into ${names[0]}` });
   res.json({ ok: true, kept: keep, ...report });
 });
 
 router.post('/merge-suggestions/:id/dismiss', requireEditor, (req, res) => {
+  const s = db.prepare('SELECT * FROM merge_suggestions WHERE id = ?').get(idParam(req.params.id));
   const r = db.prepare("UPDATE merge_suggestions SET status = 'dismissed' WHERE id = ?").run(idParam(req.params.id));
   if (!r.changes) throw httpError(404, 'That was already sorted out.');
+  const nameOf = (id) => displayName(db.prepare('SELECT * FROM people WHERE id = ?').get(id));
+  setChangeInfo({ summary: `Said ${nameOf(s.person_id)} and ${nameOf(s.other_id)} are different people` });
   res.json({ ok: true });
 });
 
@@ -168,7 +177,10 @@ router.post('/merge-suggestions/:id/dismiss', requireEditor, (req, res) => {
 router.post('/people/:id/merge', requireEditor, (req, res) => {
   const keep = idParam(req.params.id);
   const drop = idParam(req.body?.other_id);
-  res.json({ ok: true, kept: keep, ...mergePeople(keep, drop) });
+  const names = [keep, drop].map((id) => displayName(db.prepare('SELECT * FROM people WHERE id = ?').get(id)));
+  const report = mergePeople(keep, drop);
+  setChangeInfo({ summary: `Joined ${names[1]} into ${names[0]}` });
+  res.json({ ok: true, kept: keep, ...report });
 });
 
 // Side by side details before joining two people by hand.
