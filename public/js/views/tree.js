@@ -5,11 +5,17 @@ import {
 } from '../ui.js';
 import { editPersonModal, addRelativeModal } from '../forms.js';
 import { profilePhotoModal } from '../photo.js';
+import { createFamilyGraph } from '../familygraph.js';
 import {
   canPickViewer, pickedViewer, setViewer, whoAreYouModal, chooseViewer, clearViewer, viewerNudgeHidden, hideViewerNudge,
 } from '../viewer.js';
 
 let chart = null;
+// The "Everyone" view, when it's on instead of the usual one.
+let graph = null;
+let graphMain = null;
+const MODE_KEY = 'tree-mode';
+const showEveryone = () => localStorage.getItem(MODE_KEY) === 'all';
 // Whose card is open in the side panel, so live updates can refresh it.
 let panelId = null;
 // Links someone marked as a guess: "child|parent" and "a|b" for couples.
@@ -99,8 +105,30 @@ function cardHtml(d) {
     </div>`;
 }
 
+// The part of the tree you can see, clear of the search box at the top and the open panel.
+function openArea(el) {
+  const rect = el.getBoundingClientRect();
+  const top = 64;
+  let bottom = rect.height;
+  let right = rect.width;
+  const panel = $('#person-panel');
+  if (panel && !panel.hidden) {
+    // offsetTop and offsetLeft ignore the slide in animation, so this is where the panel ends up.
+    if (isPhone()) bottom = Math.max(top + 90, panel.offsetTop);
+    else right = panel.offsetLeft;
+  }
+  return { top, bottom, right };
+}
+
 // Moves the view so the chosen person sits in the middle, at a size that is easy to read.
 function centerOnMain(time = 600) {
+  if (graph) {
+    const el = $('#FamilyChart');
+    if (!el || !graphMain) return;
+    const k = isPhone() ? 0.7 : Math.min(1, Math.max(graph.scale, 0.75));
+    graph.centerOn(graphMain, { ...openArea(el), scale: k, time });
+    return;
+  }
   if (!chart) return;
   const svg = chart.svg;
   const el = svg.__zoomObj ? svg : svg.parentNode;
@@ -126,7 +154,8 @@ function centerOnMain(time = 600) {
 }
 
 function zoomBy(amount) {
-  if (chart) window.f3.handlers.manualZoom({ amount, svg: chart.svg, transition_time: 250 });
+  if (graph) graph.zoomBy(amount);
+  else if (chart) window.f3.handlers.manualZoom({ amount, svg: chart.svg, transition_time: 250 });
 }
 
 export async function render(app, { query }) {
@@ -165,17 +194,21 @@ export async function render(app, { query }) {
   const wanted = query.get('person') || sessionStorage.getItem('tree-main') || (meId ? String(meId) : '') || String(s.root_person_id || '');
   const mainId = ids.has(wanted) ? wanted : (ids.has(String(s.root_person_id)) ? String(s.root_person_id) : people[0].id);
 
+  const everyone = showEveryone();
   setHTML(app, html`
     <div class="tree-page">
       <div class="tree-top">
         <div class="tree-search" id="tree-search"></div>
+        <button type="button" class="tree-mode ${everyone ? 'on' : ''}" id="tree-mode" aria-pressed="${everyone ? 'true' : 'false'}"
+          title="${everyone ? 'Showing the whole family. Tap to show just one person\'s direct line.' : 'Show the whole family: aunts, uncles, cousins, step parents and everyone else'}">
+          ${icon('people')}<span>Everyone</span></button>
       </div>
       ${needsPlacing() ? html`<a class="tree-banner" href="#/place">${icon('userPlus')}<span>Add yourself to the tree to see how everyone is related to you</span>${icon('right')}</a>` : ''}
       ${canPickViewer() && !meId && !viewerNudgeHidden() ? html`<div class="tree-banner tree-banner-pick">
         <button type="button" class="tree-banner-main" id="who-are-you">${icon('user')}<span>Who are you? Pick yourself to see how everyone is related to you</span></button>
         <button type="button" class="tree-banner-x" id="who-hide" aria-label="Hide this">${icon('x')}</button>
       </div>` : ''}
-      <div id="FamilyChart" class="f3 tree-canvas"></div>
+      <div id="FamilyChart" class="${everyone ? '' : 'f3 '}tree-canvas"></div>
       <div class="tree-controls">
         <button id="zoom-in" aria-label="Zoom in">${icon('plus')}</button>
         <button id="zoom-out" aria-label="Zoom out">${icon('minus')}</button>
@@ -186,20 +219,34 @@ export async function render(app, { query }) {
     </div>`);
 
   const phone = isPhone();
-  chart = window.f3.createChart('#FamilyChart', people)
-    .setTransitionTime(600)
-    .setCardXSpacing(cardSpacing = phone ? 225 : 250)
-    .setCardYSpacing(phone ? 125 : 150)
-    .setSingleParentEmptyCard(false)
-    .setShowSiblingsOfMain(true);
-  chart.setCardHtml()
-    .setCardInnerHtmlCreator(cardHtml)
-    .setOnCardClick((_e, d) => selectPerson(d.data.id, { recenter: true }))
-    .setOnHoverPathToMain();
-  chart.updateMainId(mainId);
-  updateTree({ initial: true });
-  // Small trees fit nicely on screen. Bigger ones would get too tiny to read, so start zoomed in on one person.
-  if (phone || people.length > 14) centerOnMain(0);
+  $('#tree-mode').onclick = () => {
+    localStorage.setItem(MODE_KEY, showEveryone() ? 'line' : 'all');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  };
+  if (everyone) {
+    graphMain = mainId;
+    graph = createFamilyGraph($('#FamilyChart'), people, {
+      mainId,
+      cardHtml,
+      onPick: (id) => selectPerson(id, { recenter: true }),
+    });
+    centerOnMain(0);
+  } else {
+    chart = window.f3.createChart('#FamilyChart', people)
+      .setTransitionTime(600)
+      .setCardXSpacing(cardSpacing = phone ? 225 : 250)
+      .setCardYSpacing(phone ? 125 : 150)
+      .setSingleParentEmptyCard(false)
+      .setShowSiblingsOfMain(true);
+    chart.setCardHtml()
+      .setCardInnerHtmlCreator(cardHtml)
+      .setOnCardClick((_e, d) => selectPerson(d.data.id, { recenter: true }))
+      .setOnHoverPathToMain();
+    chart.updateMainId(mainId);
+    updateTree({ initial: true });
+    // Small trees fit nicely on screen. Bigger ones would get too tiny to read, so start zoomed in on one person.
+    if (phone || people.length > 14) centerOnMain(0);
+  }
 
   personPicker($('#tree-search'), {
     placeholder: 'Find someone...',
@@ -227,6 +274,8 @@ export async function render(app, { query }) {
 
   return () => {
     chart = null;
+    graph = null;
+    graphMain = null;
     panelId = null;
   };
 }
@@ -234,7 +283,7 @@ export async function render(app, { query }) {
 // Someone else changed something. Update the tree in place so the spot you
 // scrolled or zoomed to stays put, and refresh the open card quietly.
 export function live() {
-  if (!chart) return false;
+  if (!chart && !graph) return false;
   (async () => {
     let people;
     try {
@@ -242,14 +291,17 @@ export function live() {
     } catch {
       return;
     }
-    if (!chart) return;
+    if (!chart && !graph) return;
     if (!people.length) {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
       return;
     }
-    readGuesses(people);
-    chart.updateData(people);
-    updateTree({ tree_position: 'inherit' });
+    if (graph) graph.update(people);
+    else {
+      readGuesses(people);
+      chart.updateData(people);
+      updateTree({ tree_position: 'inherit' });
+    }
     const panel = $('#person-panel');
     if (panelId && panel && !panel.hidden) showPanel(panelId, { quiet: true });
   })();
@@ -259,7 +311,11 @@ export function live() {
 function selectPerson(id, { recenter = true, openPanel = true } = {}) {
   sessionStorage.setItem('tree-main', id);
   history.replaceState(null, '', `#/?person=${id}`);
-  if (recenter && chart) {
+  if (graph) {
+    graphMain = String(id);
+    graph.setMain(id);
+    if (recenter && !openPanel) centerOnMain();
+  } else if (recenter && chart) {
     chart.updateMainId(id);
     updateTree({ tree_position: 'inherit' });
     centerOnMain();
@@ -273,6 +329,15 @@ function selectPerson(id, { recenter = true, openPanel = true } = {}) {
 
 async function refreshTree(focusId) {
   const { people } = await api.get('/api/tree');
+  if (graph) {
+    graph.update(people);
+    if (focusId && people.some((p) => p.id === String(focusId))) {
+      graphMain = String(focusId);
+      graph.setMain(focusId);
+    }
+    centerOnMain();
+    return;
+  }
   if (!chart) return;
   readGuesses(people);
   chart.updateData(people);

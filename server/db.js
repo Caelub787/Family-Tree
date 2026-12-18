@@ -301,6 +301,16 @@ const migrations = [
     deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
   `,
+
+  // 8: "Is this their other parent?" suggestions someone said no to.
+  `
+  CREATE TABLE parent_hint_skips (
+    child_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    parent_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (child_id, parent_id)
+  );
+  `,
 ];
 
 function migrate() {

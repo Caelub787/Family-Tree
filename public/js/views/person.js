@@ -11,6 +11,7 @@ import {
 import { profilePhotoModal } from '../photo.js';
 import { canPickViewer, chooseViewer, clearViewer } from '../viewer.js';
 import { maybeSameCard, wireMaybeSame, findDoubleModal } from '../doubles.js';
+import { parentHintsHtml, wireParentHints } from '../parenthints.js';
 import {
   authorToggle, wireAuthorToggle, loadAuthors, byNote, byRow, blameHtml,
 } from '../authors.js';
@@ -140,6 +141,7 @@ export async function render(app, { params, query }) {
           </section>` : ''}
           <section class="card">
             <h2>Family</h2>
+            ${parentHintsHtml(detail)}
             ${hasFamily ? html`
               ${relGroup('Parents', detail.parents, 'parent')}
               ${relGroup(detail.partners.length > 1 ? 'Partners' : 'Partner', detail.partners, 'spouse')}
@@ -250,6 +252,7 @@ function wire(app, detail) {
   on('[data-act=relative]', () => addRelativeModal(detail, { onSaved: rerender }));
   on('[data-act=double]', () => findDoubleModal(p, { onDone: rerender }));
   wireMaybeSame(app, p.id, rerender);
+  wireParentHints(app, detail, rerender);
   wireAuthorToggle(rerender);
   on('[data-act=pick-me]', () => chooseViewer(p.id));
   on('[data-act=not-me]', () => clearViewer());

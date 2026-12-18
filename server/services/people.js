@@ -252,7 +252,7 @@ export function addParent(childId, parentId, kind = null, guess = null) {
     return;
   }
   const newKind = want || 'birth';
-  checkParentRoom(childId, newKind);
+  checkParentRoom(childId, newKind, null, parentId);
   db.prepare('INSERT INTO parent_child(parent_id, child_id, kind, guess, guess_note) VALUES (?, ?, ?, ?, ?)')
     .run(parentId, childId, newKind, g.guess || 0, g.guess_note || '');
 }
@@ -265,15 +265,71 @@ export function setParentGuess(childId, parentId, body) {
     .run(...cols.map((c) => g[c]), childId, parentId);
 }
 
-function checkParentRoom(childId, kind, ignoreParentId = null) {
+// newParentId is who is being added, so the message can name everyone.
+function checkParentRoom(childId, kind, ignoreParentId = null, newParentId = null) {
   const rows = db.prepare('SELECT parent_id, kind FROM parent_child WHERE child_id = ?').all(childId)
     .filter((r) => r.parent_id !== ignoreParentId);
-  const same = rows.filter((r) => r.kind === kind).length;
-  if (kind === 'birth' && same >= 2) {
-    throw httpError(400, 'This person already has two birth parents listed. Remove one first, or mark this one as adoptive, step or foster.');
+  const same = rows.filter((r) => r.kind === kind);
+  if ((kind === 'birth' || kind === 'adopted') && same.length >= 2) {
+    const name = (id) => displayName(getPerson(id));
+    const listed = same.map((r) => name(r.parent_id)).join(' and ');
+    const word = kind === 'birth' ? 'birth parents' : 'adoptive parents';
+    let msg = `${name(childId)} already has two ${word} listed: ${listed}.`;
+    if (newParentId) {
+      const isTheirChild = db.prepare('SELECT 1 FROM parent_child WHERE parent_id = ? AND child_id = ?').get(childId, newParentId);
+      // The usual mix up: picking "Child" when they meant "Parent".
+      msg += ` So ${name(newParentId)} can't be added as their ${kind === 'birth' ? 'birth ' : ''}parent too.`;
+      if (!isTheirChild) msg += ` If you meant it the other way round, pick "Parent" instead of "Child". Otherwise remove one first, or pick step, foster or guardian.`;
+    } else msg += ' Remove one first, or pick step, foster or guardian.';
+    throw httpError(400, msg);
   }
-  if (kind === 'adopted' && same >= 2) throw httpError(400, 'This person already has two adoptive parents listed.');
   if (same >= 4 || rows.length >= 8) throw httpError(400, 'This person already has a lot of parents listed. Remove one first.');
+}
+
+// How many birth or adoptive parents someone has listed.
+function mainParentCount(childId) {
+  return db.prepare(`SELECT COUNT(*) AS n FROM parent_child WHERE child_id = ? AND kind IN ${FAMILY_LINKS}`).get(childId).n;
+}
+
+// Could `candidateId` be the parent someone forgot to link for `childId`?
+function couldBeParent(childId, candidateId) {
+  if (childId === candidateId) return false;
+  if (db.prepare('SELECT 1 FROM parent_child WHERE child_id = ? AND parent_id = ?').get(childId, candidateId)) return false;
+  if (db.prepare('SELECT 1 FROM parent_hint_skips WHERE child_id = ? AND parent_id = ?').get(childId, candidateId)) return false;
+  if (mainParentCount(childId) >= 2) return false;
+  return !isAncestor(childId, candidateId);
+}
+
+// A parent's partner who isn't linked to the kids yet is very often the other
+// parent nobody added. `missing` is for this person: "Is X your other parent?".
+// `kids` groups a partner with this person's kids (or the partner's kids with
+// this person) that could use the link, so they can all be added in one go.
+export function parentHints(personId) {
+  const mainKids = (id) => db.prepare(`SELECT child_id FROM parent_child WHERE parent_id = ? AND kind IN ${FAMILY_LINKS}`)
+    .all(id).map((r) => r.child_id);
+  const partnerIds = (id) => db.prepare(`SELECT CASE WHEN person1_id = ? THEN person2_id ELSE person1_id END AS id, end_reason
+    FROM partnerships WHERE person1_id = ? OR person2_id = ?`).all(id, id, id);
+  const missing = [];
+  const seen = new Set();
+  for (const parent of db.prepare(`SELECT parent_id FROM parent_child WHERE child_id = ? AND kind IN ${FAMILY_LINKS}`).all(personId)) {
+    for (const partner of partnerIds(parent.parent_id)) {
+      if (seen.has(partner.id) || !couldBeParent(personId, partner.id)) continue;
+      seen.add(partner.id);
+      missing.push({ id: partner.id, via_id: parent.parent_id, ex: !!partner.end_reason });
+    }
+  }
+  const kids = [];
+  for (const partner of partnerIds(personId)) {
+    const mine = mainKids(personId).filter((c) => couldBeParent(c, partner.id));
+    if (mine.length) kids.push({ parent_id: personId, partner_id: partner.id, child_ids: mine, ex: !!partner.end_reason });
+    const theirs = mainKids(partner.id).filter((c) => couldBeParent(c, personId));
+    if (theirs.length) kids.push({ parent_id: partner.id, partner_id: personId, child_ids: theirs, ex: !!partner.end_reason });
+  }
+  return { missing, kids };
+}
+
+export function skipParentHint(childId, parentId) {
+  db.prepare('INSERT OR IGNORE INTO parent_hint_skips(child_id, parent_id) VALUES (?, ?)').run(childId, parentId);
 }
 
 export function setParentKind(childId, parentId, kind) {
@@ -311,6 +367,8 @@ export function treeData(seesPrivate, meId = null) {
   // Links someone marked as a guess, so the tree can draw them dashed with a "?".
   const guessParents = new Map();
   const guessSpouses = new Map();
+  // Couples who split up (not counting when one of them died), drawn lighter.
+  const exSpouses = new Map();
   const push = (map, k, v) => {
     if (!map.has(k)) map.set(k, []);
     map.get(k).push(String(v));
@@ -331,9 +389,13 @@ export function treeData(seesPrivate, meId = null) {
       push(children, r.parent_id, childId);
     }
   }
-  for (const r of db.prepare('SELECT person1_id, person2_id, guess FROM partnerships').all()) {
+  for (const r of db.prepare('SELECT person1_id, person2_id, guess, end_reason FROM partnerships').all()) {
     push(spouses, r.person1_id, r.person2_id);
     push(spouses, r.person2_id, r.person1_id);
+    if (['divorced', 'separated', 'annulled', 'ended'].includes(r.end_reason)) {
+      push(exSpouses, r.person1_id, r.person2_id);
+      push(exSpouses, r.person2_id, r.person1_id);
+    }
     if (r.guess) {
       push(guessSpouses, r.person1_id, r.person2_id);
       push(guessSpouses, r.person2_id, r.person1_id);
@@ -364,6 +426,9 @@ export function treeData(seesPrivate, meId = null) {
         rel: rel && rel !== 'you' ? rel : '',
         guess_parents: guessParents.get(raw.id) || [],
         guess_spouses: guessSpouses.get(raw.id) || [],
+        ex_spouses: exSpouses.get(raw.id) || [],
+        // Only when their dates may be shown (living people's are hidden from visitors).
+        birth_year: p.details_hidden ? null : extractYear(raw.birth_date),
       },
       rels: {
         parents: parents.get(raw.id) || [],

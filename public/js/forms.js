@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { html, $, $$, openModal, formData, busy, showError, toast, personPicker, invalidatePeople, icon } from './ui.js';
+import { html, $, $$, openModal, formData, busy, showError, toast, personPicker, invalidatePeople, icon, getPeopleList, setHTML } from './ui.js';
 import { dateField } from './datefield.js';
 import { placeField, placeBox } from './placefield.js';
 
@@ -394,10 +394,15 @@ function partnershipData(data) {
 }
 
 const RELATIONS = {
-  parent: 'Parent',
-  child: 'Child',
-  sibling: 'Brother or sister',
-  spouse: 'Husband, wife or partner',
+  parent: 'parent',
+  child: 'child',
+  sibling: 'brother or sister',
+  spouse: 'husband, wife or partner',
+};
+
+const firstYear = (text) => {
+  const m = String(text || '').match(/\b(\d{4})\b/);
+  return m ? Number(m[1]) : null;
 };
 
 // detail is the response of GET /api/people/:id
@@ -409,13 +414,17 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
   const current = detail.partners.filter((sp) => !sp.union_end_reason).reverse();
   const ended = detail.partners.filter((sp) => sp.union_end_reason);
   const canSibling = detail.parents.some((x) => !x.link_kind || x.link_kind === 'birth' || x.link_kind === 'adopted');
+  // Short name for the choices, so they read "Mylee-Jo's parent" and nobody
+  // mixes up which way round it goes.
+  const short = p.first_name || p.nickname || p.display_name;
+  const owner = `${short}${/s$/i.test(short) ? "'" : "'s"}`;
   openModal({
     title: initialMode === 'existing' ? `Link ${p.display_name} to the tree` : `Add a relative of ${p.display_name}`,
     wide: true,
     body: html`<form class="form">
-      <fieldset><legend>This person is ${p.display_name}'s...</legend><div class="seg seg-wrap">
+      <fieldset><legend>Who are you adding? They are...</legend><div class="seg seg-wrap">
         ${Object.entries(RELATIONS).map(([k, label]) => html`
-          <label><input type="radio" name="relation" value="${k}" ${k === initialRelation ? 'checked' : ''} ${k === 'sibling' && !canSibling ? 'disabled' : ''}><span>${label}</span></label>`)}
+          <label><input type="radio" name="relation" value="${k}" ${k === initialRelation ? 'checked' : ''} ${k === 'sibling' && !canSibling ? 'disabled' : ''}><span>${owner} ${label}</span></label>`)}
       </div>${!canSibling ? html`<span class="hint">To add a brother or sister, add a parent first.</span>` : ''}</fieldset>
       <div class="other-parent" hidden>
         <label>Other parent
@@ -432,6 +441,7 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
       </div></fieldset>
       <div class="mode-existing" hidden><label>Find them<div class="existing-picker"></div></label></div>
       <div class="mode-new">${personFields({ last_name: p.last_name })}</div>
+      <div class="rel-summary" aria-live="polite" hidden></div>
       <div class="form-section">
         <h3 class="form-section-title">How they're connected</h3>
         <div class="link-kind"><fieldset><legend>Parent and child by...</legend>${seg('link_kind', LINK_KINDS, 'birth')}</fieldset></div>
@@ -448,7 +458,64 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
       wirePartnership(form);
       wireGuess(form);
       $('[data-cancel]', el).onclick = close;
-      const picker = personPicker($('.existing-picker', el), { exclude: [p.id] });
+      let everyone = [];
+      getPeopleList().then((list) => {
+        everyone = list;
+        summary();
+      }).catch(() => {});
+      const picker = personPicker($('.existing-picker', el), { exclude: [p.id], onPick: () => summary() });
+      const RELATION_WORD = { parent: 'parent', child: 'child', sibling: 'brother or sister', spouse: 'husband, wife or partner' };
+      // Spells out what will be saved, and catches the usual mix up of
+      // picking "child" for someone older (or "parent" for someone younger).
+      const summary = () => {
+        const box = $('.rel-summary', form);
+        const rel = form.elements.relation.value;
+        const existing = form.elements.mode.value === 'existing';
+        let name = '';
+        let otherYear = null;
+        if (existing) {
+          const other = everyone.find((x) => x.id === picker.getIds()[0]);
+          if (other) {
+            name = other.full_name || other.display_name;
+            otherYear = firstYear(other.life_span);
+          }
+        } else {
+          name = [form.elements.first_name.value, form.elements.last_name.value].map((x) => x.trim()).filter(Boolean).join(' ');
+          otherYear = firstYear(form.elements.birth_date?.value);
+        }
+        if (!name || !rel) {
+          box.hidden = true;
+          return;
+        }
+        const myYear = firstYear(p.birth_date) ?? firstYear(p.life_span);
+        let warn = '';
+        let flip = '';
+        if (myYear && otherYear) {
+          if (rel === 'child' && otherYear < myYear) {
+            warn = `${name} was born before ${short}, so they're probably ${owner} parent, not child.`;
+            flip = 'parent';
+          } else if (rel === 'parent' && otherYear > myYear) {
+            warn = `${name} was born after ${short}, so they're probably ${owner} child, not parent.`;
+            flip = 'child';
+          }
+        }
+        box.hidden = false;
+        box.classList.toggle('is-warn', !!warn);
+        setHTML(box, html`<div>${icon(warn ? 'question' : 'check')} <span>This adds <strong>${name}</strong> as <strong>${owner} ${RELATION_WORD[rel]}</strong>.</span></div>
+          ${warn ? html`<p class="small">${warn}</p><button type="button" class="btn btn-small btn-soft" data-flip="${flip}">Make them ${owner} ${flip}</button>` : ''}`);
+        const b = $('[data-flip]', box);
+        if (b) {
+          b.onclick = () => {
+            const radio = form.querySelector(`input[name=relation][value="${b.dataset.flip}"]`);
+            radio.checked = true;
+            sync();
+            summary();
+          };
+        }
+      };
+      form.addEventListener('input', (e) => {
+        if (['first_name', 'last_name', 'birth_date'].includes(e.target.name)) summary();
+      });
       const sync = () => {
         const rel = form.elements.relation.value;
         const existingMode = form.elements.mode.value === 'existing';
@@ -464,8 +531,10 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
       };
       form.addEventListener('change', (e) => {
         if (e.target.name === 'relation' || e.target.name === 'mode') sync();
+        summary();
       });
       sync();
+      summary();
       form.onsubmit = async (e) => {
         e.preventDefault();
         const btn = $('button[type=submit]', form);

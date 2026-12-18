@@ -9,13 +9,13 @@ import { requireView, requireEditor, requireFamily } from '../auth.js';
 import {
   cleanPersonInput, shapePerson, getPerson, parentsOf, childrenOf, partnersOf, siblingsOf,
   addParent, addPartner, httpError, treeData, displayName, cleanPartnership, setParentKind, PARENT_KINDS,
-  setParentGuess, cleanGuess,
+  setParentGuess, cleanGuess, parentHints, skipParentHint,
 } from '../services/people.js';
 import { listDocuments } from '../services/documents.js';
 import { relationsTo } from '../services/kinship.js';
 import { canEditPerson, canDeletePerson, canUseAI } from '../services/permissions.js';
 import { insertPerson } from '../services/placement.js';
-import { trashFile, keepChange } from '../services/history.js';
+import { trashFile, keepChange, setChangeInfo } from '../services/history.js';
 
 const router = Router();
 
@@ -124,12 +124,33 @@ router.get('/people/:id', requireView, (req, res) => {
     leads,
     last_research: lastResearch ? { ...lastResearch, result: lastResearch.result ? JSON.parse(lastResearch.result) : null } : null,
     // People this might be a second copy of, from bringing in a tree file.
+    // "Is X their other parent too?" Only for people who can make the link.
+    parent_hints: req.isFamily ? hintsFor(req, id, shape) : { missing: [], kids: [] },
     maybe_same: req.isEditor ? db.prepare(`SELECT s.id AS suggestion_id, p.* FROM merge_suggestions s
       JOIN people p ON p.id = CASE WHEN s.person_id = ? THEN s.other_id ELSE s.person_id END
       WHERE s.status = 'open' AND (s.person_id = ? OR s.other_id = ?) ORDER BY s.score DESC LIMIT 5`).all(id, id, id)
       .map((x) => ({ suggestion_id: x.suggestion_id, ...shape(x) })) : [],
   });
 });
+
+function hintsFor(req, id, shape) {
+  const hints = parentHints(id);
+  const person = (pid) => {
+    const x = getPerson(pid);
+    return x ? { ...shape(x), can_edit: canEditPerson(req, x) } : null;
+  };
+  const me = person(id);
+  return {
+    missing: hints.missing.map((h) => ({ ...person(h.id), via: person(h.via_id), ex: h.ex }))
+      .filter((h) => h.id && (me.can_edit || h.can_edit)),
+    kids: hints.kids.map((g) => {
+      const parent = person(g.parent_id);
+      const partner = person(g.partner_id);
+      const kids = g.child_ids.map(person).filter((k) => k && (k.can_edit || partner.can_edit));
+      return { parent, partner, kids, ex: g.ex };
+    }).filter((g) => g.kids.length),
+  };
+}
 
 // Create a person. Optionally connect them to someone in the same step:
 // { relation: 'parent' | 'child' | 'spouse', relative_id }
@@ -257,6 +278,37 @@ router.put('/parent-links', requireFamily, (req, res) => {
   db.transaction(() => {
     if (req.body.kind) setParentKind(childId, parentId, String(req.body.kind));
     setParentGuess(childId, parentId, req.body);
+  })();
+  res.json({ ok: true });
+});
+
+// Add one parent to several children at once, like a dad nobody linked to
+// any of the kids yet. All or nothing, so it undoes as one change.
+router.post('/parent-links/bulk', requireFamily, (req, res) => {
+  const parentId = idParam(req.body.parent_id);
+  const parent = mustGetPerson(parentId);
+  const childIds = [...new Set((Array.isArray(req.body.child_ids) ? req.body.child_ids : []).map(idParam))];
+  if (!childIds.length) throw httpError(400, 'Pick at least one person.');
+  if (childIds.length > 100) throw httpError(400, 'That is too many at once.');
+  const kind = PARENT_KINDS[req.body.kind] ? req.body.kind : 'birth';
+  const kids = childIds.map(mustGetPerson);
+  for (const kid of kids) mustEditEither(req, parent, kid);
+  db.transaction(() => {
+    for (const kid of kids) addParent(kid.id, parentId, kind);
+  })();
+  setChangeInfo({ summary: `Added ${displayName(parent)} as a parent of ${kids.map(displayName).join(', ')}`.slice(0, 300) });
+  res.json({ ok: true, added: kids.length });
+});
+
+// "No, that's not their parent": stop suggesting it.
+router.post('/parent-hints/skip', requireFamily, (req, res) => {
+  const parentId = idParam(req.body.parent_id);
+  const parent = mustGetPerson(parentId);
+  const childIds = [...new Set((Array.isArray(req.body.child_ids) ? req.body.child_ids : []).map(idParam))].slice(0, 100);
+  const kids = childIds.map(mustGetPerson);
+  for (const kid of kids) mustEditEither(req, parent, kid);
+  db.transaction(() => {
+    for (const kid of kids) skipParentHint(kid.id, parentId);
   })();
   res.json({ ok: true });
 });
