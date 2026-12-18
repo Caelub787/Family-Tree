@@ -10,6 +10,7 @@ import {
 } from '../forms.js';
 import { profilePhotoModal } from '../photo.js';
 import { canPickViewer, chooseViewer, clearViewer } from '../viewer.js';
+import { maybeSameCard, wireMaybeSame, findDoubleModal } from '../doubles.js';
 
 let stopWatching = null;
 
@@ -104,6 +105,7 @@ export async function render(app, { params, query }) {
       </div>
 
       ${p.details_hidden ? html`<div class="notice">This person is living, so their details are only shown to signed in family.</div>` : ''}
+      ${editor ? maybeSameCard(detail.maybe_same) : ''}
 
       <div class="person-grid">
         <div>
@@ -129,6 +131,7 @@ export async function render(app, { params, query }) {
               ${relGroup('Children', detail.children, 'child')}
               ${relGroup('Brothers and sisters', detail.siblings, null)}`
               : html`<p class="muted small">No family linked yet.</p>`}
+            ${editor ? html`<div class="fam-foot"><button class="link-btn" data-act="double">${icon('people')} On the tree twice? Join them</button></div>` : ''}
           </section>
           ${showHomes ? html`<section class="card">
             <div class="section-head"><h2>Places they lived</h2>
@@ -227,6 +230,8 @@ function wire(app, detail) {
   };
   on('[data-act=edit]', () => editPersonModal(p, { onSaved: rerender }));
   on('[data-act=relative]', () => addRelativeModal(detail, { onSaved: rerender }));
+  on('[data-act=double]', () => findDoubleModal(p, { onDone: rerender }));
+  wireMaybeSame(app, p.id, rerender);
   on('[data-act=pick-me]', () => chooseViewer(p.id));
   on('[data-act=not-me]', () => clearViewer());
   on('[data-act=claim]', async () => {

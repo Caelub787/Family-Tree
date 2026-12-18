@@ -1,4 +1,4 @@
-import { api, uploadWithProgress } from '../api.js';
+import { api } from '../api.js';
 import { state, loadSettings, me } from '../app.js';
 import {
   html, setHTML, $, $$, formData, showError, toast, plural, invalidatePeople, avatar, icon, openModal, confirmDialog,
@@ -114,14 +114,12 @@ export async function render(app) {
       </section>
 
       <section class="card">
-        <h2>Bring in a family tree file</h2>
-        <p class="muted small">If a relative has a tree on Ancestry, FamilySearch or MyHeritage, export it as a GEDCOM (.ged) file and add it here.
-          Everyone in the file is added as new people, so it is best done once, near the start.</p>
-        <form class="form" id="ged-form">
-          <input type="file" name="file" accept=".ged,.gedcom,text/plain" required>
-          <button class="btn" style="margin-top:10px">Import</button>
-        </form>
-        <p style="margin-top:12px"><a href="/api/export/family.ged">${icon('download')} Download the tree as a GEDCOM file</a></p>
+        <h2>Family tree files</h2>
+        <p class="muted small">Bring in trees from Ancestry, FamilySearch or MyHeritage. You can add several, and people who are already here get matched up instead of added twice.</p>
+        <div class="action-row">
+          <a class="btn" href="#/import">${icon('tree')} Bring in tree files</a>
+          <a class="btn btn-ghost" href="/api/export/family.ged">${icon('download')} Download as a .ged file</a>
+        </div>
       </section>
 
       <section class="card">
@@ -177,24 +175,6 @@ export async function render(app) {
       }
     };
   }
-  $('#ged-form').onsubmit = async (e) => {
-    e.preventDefault();
-    const btn = $('button', e.target);
-    if (btn?.disabled) return;
-    const fd = new FormData(e.target);
-    busy(btn, true, 'Bringing them in...');
-    try {
-      const r = await uploadWithProgress('/api/import/gedcom', fd);
-      invalidatePeople();
-      sessionStorage.removeItem('tree-main');
-      await loadSettings();
-      toast(`Added ${plural(r.people, 'person', 'people')} from the file.`, 'success', 6000);
-      reload();
-    } catch (err) {
-      showError(err);
-      busy(btn, false);
-    }
-  };
   const readAll = $('#read-all');
   if (readAll) {
     readAll.onclick = async () => {

@@ -230,6 +230,34 @@ const migrations = [
   ALTER TABLE partnerships ADD COLUMN guess INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE partnerships ADD COLUMN guess_note TEXT NOT NULL DEFAULT '';
   `,
+
+  // 6: family tree files brought in from Ancestry and the like. Which record in
+  // which file became which person (so bringing in the same tree again updates
+  // instead of adding everyone twice), and people who might be the same person.
+  `
+  CREATE TABLE import_sources (
+    tree_key TEXT NOT NULL,
+    xref TEXT NOT NULL,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    file_name TEXT NOT NULL DEFAULT '',
+    imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (tree_key, xref)
+  );
+  CREATE INDEX import_sources_person ON import_sources(person_id);
+
+  CREATE TABLE merge_suggestions (
+    id INTEGER PRIMARY KEY,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    other_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL DEFAULT 0,
+    reasons TEXT NOT NULL DEFAULT '[]',
+    source TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (person_id, other_id)
+  );
+  CREATE INDEX merge_suggestions_other ON merge_suggestions(other_id);
+  `,
 ];
 
 function migrate() {

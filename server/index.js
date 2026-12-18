@@ -11,6 +11,7 @@ import documentRoutes, { filesRouter } from './routes/documents.js';
 import aiRoutes from './routes/ai.js';
 import adminRoutes from './routes/admin.js';
 import placeRoutes from './routes/places.js';
+import importRoutes from './routes/imports.js';
 import { warmUp as warmUpPlaces } from './services/places.js';
 import { fillMemoryGaps } from './services/memory.js';
 
@@ -61,6 +62,7 @@ app.use('/api', peopleRoutes);
 app.use('/api', documentRoutes);
 app.use('/api', aiRoutes);
 app.use('/api', placeRoutes);
+app.use('/api', importRoutes);
 app.use(filesRouter);
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));

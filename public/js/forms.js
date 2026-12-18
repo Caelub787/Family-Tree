@@ -401,7 +401,8 @@ const RELATIONS = {
 };
 
 // detail is the response of GET /api/people/:id
-export function addRelativeModal(detail, { onSaved, relation: initialRelation = 'child' } = {}) {
+// mode: 'existing' starts on linking to someone already on the tree.
+export function addRelativeModal(detail, { onSaved, relation: initialRelation = 'child', mode: initialMode = 'new' } = {}) {
   const p = detail.person;
   // Best guess for a new child's other parent: the most recent partner they are still with.
   // Exes and "not known" come after, so nobody gets an ex added as a parent by accident.
@@ -409,7 +410,7 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
   const ended = detail.partners.filter((sp) => sp.union_end_reason);
   const canSibling = detail.parents.some((x) => !x.link_kind || x.link_kind === 'birth' || x.link_kind === 'adopted');
   openModal({
-    title: `Add a relative of ${p.display_name}`,
+    title: initialMode === 'existing' ? `Link ${p.display_name} to the tree` : `Add a relative of ${p.display_name}`,
     wide: true,
     body: html`<form class="form">
       <fieldset><legend>This person is ${p.display_name}'s...</legend><div class="seg seg-wrap">
@@ -426,8 +427,8 @@ export function addRelativeModal(detail, { onSaved, relation: initialRelation = 
           </select></label>
       </div>
       <fieldset><legend>Who is it?</legend><div class="seg">
-        <label><input type="radio" name="mode" value="new" checked><span>Someone new</span></label>
-        <label><input type="radio" name="mode" value="existing"><span>Already on the tree</span></label>
+        <label><input type="radio" name="mode" value="new" ${initialMode !== 'existing' ? 'checked' : ''}><span>Someone new</span></label>
+        <label><input type="radio" name="mode" value="existing" ${initialMode === 'existing' ? 'checked' : ''}><span>Already on the tree</span></label>
       </div></fieldset>
       <div class="mode-existing" hidden><label>Find them<div class="existing-picker"></div></label></div>
       <div class="mode-new">${personFields({ last_name: p.last_name })}</div>

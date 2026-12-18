@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
-import multer from 'multer';
 import yazl from 'yazl';
 import { db, getSetting, setSetting } from '../db.js';
 import { DATA_DIR, UPLOAD_DIR, AVATAR_DIR, AI_ENABLED } from '../config.js';
@@ -9,11 +8,10 @@ import { requireView, requireEditor, editingConfigured, sitePasswordOn, publicUs
 import { canUseAI, aiForMembers } from '../services/permissions.js';
 import { MODEL_CHOICES, modelFor, monthlyBudget } from '../services/usage.js';
 import { httpError } from '../services/people.js';
-import { importGedcom, exportGedcom } from '../services/gedcom.js';
+import { exportGedcom } from '../services/gedcom.js';
 import { VISITORS_CAN_CHAT } from '../services/ai.js';
 
 const router = Router();
-const smallUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024, files: 1 } });
 
 // Public: what the page needs to draw itself, even before signing in.
 router.get('/settings', (req, res) => {
@@ -80,12 +78,6 @@ router.get('/export/family.ged', requireView, (req, res) => {
   res.send(exportGedcom({ includeLiving: req.isFamily }));
 });
 
-router.post('/import/gedcom', requireEditor, smallUpload.single('file'), (req, res) => {
-  if (!req.file) throw httpError(400, 'Please choose a .ged file.');
-  const text = req.file.buffer.toString('utf8');
-  if (!/^\s*\uFEFF?0\s+HEAD/m.test(text.slice(0, 2000))) throw httpError(400, 'That does not look like a GEDCOM (.ged) file.');
-  res.json(importGedcom(text));
-});
 
 // One zip with the database and every uploaded file. Keep a copy somewhere safe.
 router.get('/export/backup.zip', requireEditor, async (req, res) => {

@@ -12,6 +12,7 @@ import * as loginView from './views/login.js';
 import * as meView from './views/me.js';
 import * as placeView from './views/place.js';
 import * as sortView from './views/sort.js';
+import * as importView from './views/import.js';
 import { installDatePickers } from './datefield.js';
 import { installPlacePickers } from './placefield.js';
 import { startInstallWatch } from './install.js';
@@ -53,6 +54,7 @@ const routes = [
   { path: /^\/me$/, view: meView, nav: 'me', need: 'family' },
   { path: /^\/place$/, view: placeView, nav: 'me', need: 'account' },
   { path: /^\/sort$/, view: sortView, nav: 'documents', need: 'family' },
+  { path: /^\/import$/, view: importView, nav: 'people', need: 'editor' },
 ];
 
 function drawNav() {
@@ -127,6 +129,11 @@ export async function openAddMenu() {
     icon: 'plus', title: 'Add someone new', sub: 'Start a person who is not linked to anyone yet',
     onClick: () => editPersonModal(null, { onSaved: (id) => { location.hash = `#/person/${id}`; } }),
   });
+  if (isEditor()) {
+    actions.push({
+      icon: 'tree', title: 'Bring in family tree files', sub: 'Add trees from Ancestry and other sites, and link them up', href: '#/import',
+    });
+  }
   actionSheet('Add to the archive', actions);
 }
 

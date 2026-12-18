@@ -8,11 +8,13 @@ A website to keep all of Nana's old photos, letters, newspaper clippings and rec
 * **Family accounts.** Family members join with a family code, then sign in as themselves.
 * **Add yourself to the tree.** Once you join, the site walks you through finding your spot. You pick the closest relative already on the tree, say how you're related ("she's my grandma"), and fill in anyone in between, like your mom or dad. Everyone gets added and linked in one go.
 * **"Your grandmother", "your second cousin".** When you're signed in and on the tree, every card and page shows how that person is related to you.
+* **Visitors can pick who they are.** Someone looking without an account can tap "Who are you?" on the tree (or "This is me" on any person's page) and see everyone labeled from their spot. It only changes the labels on their own phone or computer, nothing else.
 * **Works great on phones.** Bottom tabs, big buttons, and a camera button so you can snap photos of letters and clippings right from your phone. The bottom bars tuck away while you type so they don't jump around with the keyboard. On a computer you get a wider layout with a side panel.
 * **Calendar for every date.** Birthdays and every other date open a little calendar. If you only know the month or the year, tap "Just 1931" or "May 1931", and check "It's a guess" to save it as "About 1931".
 * **Other names.** Married names, maiden names, a name from the old country, a changed name or what everyone called them. Each one can have a date and a note, and searching finds people by any of their names.
 * **Every kind of relationship.** Married, partners, engaged, or had kids together without marrying. A couple can be marked as divorced, separated, annulled, or ended when one of them died, with dates. Parents can be by birth, adopted, step, foster or a guardian, so someone can have both their birth parents and adoptive parents listed.
 * **Not sure where someone fits?** Add them anyway and check "This is a guess". The link shows on the tree as a dashed line with a "?" and you can write why you think so, like "Same farm in the 1930 census, but no birth record yet". Anyone signed in sees labels like "possible great aunt" until someone confirms it.
+* **Detailed places.** Birth, death and burial places open a picker where you choose the country, then the state or province, the county and the town, or just type a town and pick it from the list. You can add more detail too, like the hospital or the farm, or skip the lists and write it however you want. Old countries like Prussia or Austria Hungary are in there for older records. Tapping a place on someone's page opens it in Maps.
 * **Places they lived.** Add every home someone had, with the street address if you know it and the years they lived there. Tap "Open in Maps" to see the exact spot (Apple Maps on iPhone, Google Maps everywhere else). No address? Just write the town and a note, like "a ranch outside Solvang".
 * **Profile photos.** Tap anyone's picture to add or change it. Pick a photo from your phone or one already in the archive, then drag and pinch to fit their face in the circle.
 * **Photos of people you don't know yet.** Check "Not sure who is in them" when you upload. They go into a "Needs sorting" pile so anyone in the family can add names when they figure it out. Every photo and paper also has family notes, like "I think the man on the left is Uncle Joe". Notes are only shown to signed in family.
@@ -24,7 +26,9 @@ A website to keep all of Nana's old photos, letters, newspaper clippings and rec
 * **Ask the AI.** A chat page where you can ask things like "What do we know about Great Grandpa's parents?" It reads the whole archive and can search the web too.
 * **Privacy.** Anyone marked as still living only shows up as a name to visitors. New people start out as living until you give them a death date or a birthday more than 110 years ago, so nobody's details get shown by mistake. Any document can be marked private so only signed in family see it. The AI will not go looking for living people online.
 * **AI spending limit.** Pick a monthly dollar limit and cheaper AI models in Settings so the AI never burns through your credits.
-* **Bring in an existing tree.** If someone already has a tree on Ancestry, FamilySearch or MyHeritage, export it as a GEDCOM file and import it from Settings. You can export one too.
+* **Bring in trees from Ancestry.** Editors can add several tree files at once (Ancestry, FamilySearch, MyHeritage or any program that saves a GEDCOM .ged file) from the + button or Settings. People who are already on the tree get matched up instead of added twice, even with nicknames, maiden names or Polish spellings (Stanley and Stanisław, Rose and Rozalia), and their families get linked together. Bringing in a newer copy of the same tree later only adds what's new.
+* **Fixing doubles.** Anyone the site wasn't sure about shows up under "Might be the same person", side by side with why they look alike. Tap "Same person, join them" and everything from both ends up on one person (dates, places, family, papers, photos), and their matching relatives get joined too. "Look for doubles on the whole tree" finds people added twice by hand. People who came in but aren't linked to the main tree are listed so you can link them where they fit. Any person's page also has "On the tree twice? Join them".
+* **Install it like an app.** On iPhone, Android or a computer, the site can be added to the home screen or dock and opens in its own window like an app. The Me page has a "Get the app" card with the steps for your phone or browser.
 * **Backups.** Settings has a button that downloads everything (database and every file) as one zip.
 
 ## Who can do what
@@ -60,7 +64,7 @@ Then:
    * `ANTHROPIC_API_KEY`: the Claude key from above.
 4. Click **Apply**. The first build takes a few minutes. When it's done, Render gives you a link like `https://family-archive-abcd.onrender.com`.
 5. Open the link, tap **Sign in**, then **Join the family**. Use the edit password as the family code. That makes you an editor with your own account.
-6. Add Nana (or whoever you want in the middle of the tree) as the first person, or import a GEDCOM file from Settings. Then make a family code so everyone else can join.
+6. Add Nana (or whoever you want in the middle of the tree) as the first person, or bring in tree files from Ancestry with the + button. Then make a family code so everyone else can join.
 
 Want your own web address like `ourfamily.com`? Buy the name anywhere and add it in Render under your site's **Settings > Custom Domains**.
 
@@ -135,3 +139,7 @@ EDIT_PASSWORD=pickone ANTHROPIC_API_KEY=your_key npm start
 ```
 
 Open http://localhost:3000. Everything gets saved in a `data` folder next to the code.
+
+## Credits
+
+Town, county and state names in the place picker come from [GeoNames](https://www.geonames.org/) through the `cities.json` package, shared under the [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/) license.

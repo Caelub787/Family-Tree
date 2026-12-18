@@ -924,3 +924,59 @@ body.typing .chat-page { height: calc(var(--vv-h, 100dvh) - var(--top-h)); }
   .big-choice.camera { display: none; }
   .upload-choices { grid-template-columns: 1fr; }
 }
+
+/* ---------- Family tree files, and people who might be on the tree twice ---------- */
+.import-page .dropzone { margin-bottom: 10px; }
+.import-page .big-choice { min-height: 104px; }
+.dropzone.over .big-choice { border-color: var(--accent); background: var(--accent-soft); }
+.ged-list { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ged-list:empty { display: none; }
+.ged-list li { display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.ged-list li > svg { width: 20px; height: 20px; color: var(--accent); flex-shrink: 0; }
+.ged-list li.bad { background: var(--danger-soft); border-color: #f0c5cd; }
+.ged-list li.bad > svg { color: var(--danger); }
+.ged-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ged-name .muted { display: block; font-weight: 400; }
+#ged-progress:not(:empty) { margin-top: 8px; }
+.how-to { margin: 14px 0 0; }
+.how-to p { margin: 8px 0 0; }
+.result-card h2 { display: flex; align-items: center; gap: 6px; }
+.result-card h2 svg { width: 20px; height: 20px; color: var(--accent); }
+.result-list { margin: 8px 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; }
+.result-list .small { margin-top: 2px; }
+.match-list { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+.match { border: 1px solid var(--line); border-radius: 16px; padding: 12px; background: var(--surface-2); transition: opacity 0.2s, transform 0.2s; }
+.match.done { opacity: 0; transform: scale(0.98); }
+.match-why { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.match-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: stretch; }
+.match-and { align-self: center; font-size: 0.8rem; font-weight: 650; color: var(--muted); }
+.match-side { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; min-width: 0; display: flex; flex-direction: column; }
+.match-head { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; }
+.match-head .row-title { font-weight: 700; }
+.match-head:hover .row-title { color: var(--accent); }
+.match-facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 10px 0 8px; font-size: 0.88rem; }
+.match-facts dt { color: var(--muted); font-size: 0.8rem; padding-top: 1px; }
+.match-facts dd { margin: 0; overflow-wrap: anywhere; }
+.match-where { margin-top: auto; padding-top: 4px; }
+.match-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.modal .match-pair { margin-bottom: 4px; }
+.check-tree { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.island-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.island { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.island-people { flex: 1; min-width: 200px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.island-person { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 0.92rem; }
+.island-person:hover { color: var(--accent); }
+.island-person .muted { font-weight: 400; }
+.source-list { list-style: none; margin: 8px 0; padding: 0; }
+.source-list li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.source-list li:last-child { border-bottom: 0; }
+.maybe-card { border-color: var(--lav-line); background: var(--lav-soft); margin-bottom: 14px; }
+.maybe-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.maybe-row + .maybe-row { border-top: 1px solid var(--lav-line); }
+.maybe-row .mini-rel { flex: 1; min-width: 0; }
+.fam-foot { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+@media (max-width: 560px) {
+  .match-pair { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .match-and { justify-self: center; }
+  .match-actions .btn { flex: 1 1 auto; }
+}

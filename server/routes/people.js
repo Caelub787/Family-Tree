@@ -123,6 +123,11 @@ router.get('/people/:id', requireView, (req, res) => {
     documents: listDocuments({ personId: id, isEditor: req.isFamily, limit: 500 }).items,
     leads,
     last_research: lastResearch ? { ...lastResearch, result: lastResearch.result ? JSON.parse(lastResearch.result) : null } : null,
+    // People this might be a second copy of, from bringing in a tree file.
+    maybe_same: req.isEditor ? db.prepare(`SELECT s.id AS suggestion_id, p.* FROM merge_suggestions s
+      JOIN people p ON p.id = CASE WHEN s.person_id = ? THEN s.other_id ELSE s.person_id END
+      WHERE s.status = 'open' AND (s.person_id = ? OR s.other_id = ?) ORDER BY s.score DESC LIMIT 5`).all(id, id, id)
+      .map((x) => ({ suggestion_id: x.suggestion_id, ...shape(x) })) : [],
   });
 });
 
