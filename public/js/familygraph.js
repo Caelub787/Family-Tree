@@ -2,6 +2,7 @@
 // person's parents and children. Aunts, uncles, cousins, step parents,
 // second marriages and in laws all get a spot, one row per generation,
 // with partners side by side and children under their parents.
+import { planLanes, drawLines } from './treelines.js';
 
 const CW = 200; // card width
 const SLOT = CW + 40; // from one partner's card to the next
@@ -336,29 +337,11 @@ export function layoutFamily(people, mainId) {
 /* ---------- Drawing it ---------- */
 
 const SVGNS = 'http://www.w3.org/2000/svg';
-
-function pathEl(d, cls) {
-  const p = document.createElementNS(SVGNS, 'path');
-  p.setAttribute('d', d);
-  p.setAttribute('class', cls);
-  return p;
-}
-
-function guessMark(x, y) {
-  const g = document.createElementNS(SVGNS, 'g');
-  g.setAttribute('class', 'guess-mark');
-  g.setAttribute('transform', `translate(${x}, ${y})`);
-  g.innerHTML = '<circle r="11"></circle><text dy="4.5" text-anchor="middle">?</text><title>This link is a guess</title>';
-  return g;
-}
-
-function drawLinks(layer, people, layout) {
+// What lines to draw, for treelines.js.
+function linesModel(people, layout) {
   const { nodes, unions } = layout;
   const byId = new Map(people.map((p) => [p.id, p]));
-  layer.replaceChildren();
-  const marks = document.createElementNS(SVGNS, 'g');
-
-  // Partners.
+  const couples = [];
   const done = new Set();
   for (const n of nodes.values()) {
     const p = byId.get(n.id);
@@ -368,61 +351,51 @@ function drawLinks(layer, people, layout) {
       const key = [n.id, s].sort().join('|');
       if (done.has(key)) continue;
       done.add(key);
-      const guess = (p.data.guess_spouses || []).includes(s);
-      const ex = (p.data.ex_spouses || []).includes(s);
-      const cls = `link${guess ? ' link-guess' : ''}${ex ? ' link-ex' : ''}`;
+      const guess = (p.data.guess_spouses || []).map(String).includes(String(s));
+      const ex = (p.data.ex_spouses || []).map(String).includes(String(s));
       const [a, b] = n.x <= o.x ? [n, o] : [o, n];
+      let d;
+      let mark;
       if (a.block === b.block && Math.abs(a.slot - b.slot) === 1) {
-        layer.appendChild(pathEl(`M ${a.x + CW / 2} ${a.y} H ${b.x - CW / 2}`, cls));
-        if (guess) marks.appendChild(guessMark((a.x + b.x) / 2, a.y));
+        d = `M ${a.x + CW / 2} ${a.y} H ${b.x - CW / 2}`;
+        mark = { x: (a.x + b.x) / 2, y: a.y };
       } else if (a.y === b.y) {
         // Not standing next to each other: an arch over the cards in between.
         const top = a.y - 58;
-        layer.appendChild(pathEl(`M ${a.x} ${a.y - 36} C ${a.x} ${top - 30}, ${b.x} ${top - 30}, ${b.x} ${b.y - 36}`, cls));
-        if (guess) marks.appendChild(guessMark((a.x + b.x) / 2, top - 22));
+        d = `M ${a.x} ${a.y - 36} C ${a.x} ${top - 30}, ${b.x} ${top - 30}, ${b.x} ${b.y - 36}`;
+        mark = { x: (a.x + b.x) / 2, y: top - 22 };
       } else {
         const my = (a.y + b.y) / 2;
-        layer.appendChild(pathEl(`M ${a.x} ${a.y} C ${a.x} ${my}, ${b.x} ${my}, ${b.x} ${b.y}`, cls));
-        if (guess) marks.appendChild(guessMark((a.x + b.x) / 2, my));
+        d = `M ${a.x} ${a.y} C ${a.x} ${my}, ${b.x} ${my}, ${b.x} ${b.y}`;
+        mark = { x: (a.x + b.x) / 2, y: my };
       }
+      couples.push({ ids: [n.id, s], d, guess, ex, mark });
     }
   }
 
-  // Parents to children. Lines from different couples in a row sit at
-  // slightly different heights so they don't run into each other.
-  const inRow = new Map();
-  const placed = unions.filter((u) => u.parents.every((x) => nodes.has(x)) && u.children.some((c) => nodes.has(c)));
-  placed.sort((a, b) => mean(a.parents.map((x) => nodes.get(x).x)) - mean(b.parents.map((x) => nodes.get(x).x)));
-  for (const u of placed) {
+  const families = [];
+  for (const u of unions) {
     const ps = u.parents.map((x) => nodes.get(x));
+    if (ps.some((x) => !x)) continue;
     const kids = u.children.map((c) => nodes.get(c)).filter(Boolean);
-    const uy = Math.max(...ps.map((p) => p.y));
-    const k = inRow.get(uy) || 0;
-    inRow.set(uy, k + 1);
-    const busY = uy + ROW / 2 + ((k % 3) - 1) * 9;
-    let ux = mean(ps.map((p) => p.x));
+    if (!kids.length) continue;
     const together = ps.length === 2 && ps[0].block === ps[1].block && Math.abs(ps[0].slot - ps[1].slot) === 1;
-    if (ps.length === 2 && !together) {
-      // Parents who aren't standing together: join their lines first.
-      const joinY = busY - 16;
-      for (const p of ps) layer.appendChild(pathEl(`M ${p.x} ${p.y} V ${joinY}`, 'link'));
-      layer.appendChild(pathEl(`M ${Math.min(ps[0].x, ps[1].x)} ${joinY} H ${Math.max(ps[0].x, ps[1].x)}`, 'link'));
-      layer.appendChild(pathEl(`M ${ux} ${joinY} V ${busY}`, 'link'));
-    } else {
-      if (ps.length === 1) ux = ps[0].x;
-      layer.appendChild(pathEl(`M ${ux} ${uy} V ${busY}`, 'link'));
-    }
-    const xs = [ux, ...kids.map((c) => c.x)];
-    if (Math.max(...xs) - Math.min(...xs) > 0.5) layer.appendChild(pathEl(`M ${Math.min(...xs)} ${busY} H ${Math.max(...xs)}`, 'link'));
-    for (const c of kids) {
-      const person = byId.get(c.id);
-      const guess = u.parents.some((x) => (person.data.guess_parents || []).includes(x));
-      layer.appendChild(pathEl(`M ${c.x} ${busY} V ${c.y}`, `link${guess ? ' link-guess' : ''}`));
-      if (guess) marks.appendChild(guessMark(c.x, (busY + c.y - 40) / 2));
-    }
+    const tops = ps.length === 1 || together
+      ? [{ x: mean(ps.map((x) => x.x)), y: Math.max(...ps.map((x) => x.y)) }]
+      : ps.map((x) => ({ x: x.x, y: x.y }));
+    families.push({
+      parents: u.parents,
+      tops,
+      kids: kids.map((c) => {
+        const guessed = (byId.get(c.id).data.guess_parents || []).map(String);
+        return { id: c.id, x: c.x, y: c.y, guess: u.parents.some((x) => guessed.includes(String(x))) };
+      }),
+    });
   }
-  layer.appendChild(marks);
+  return { families, couples };
 }
+
+const cardHeight = (el) => Math.max(72, ...[...el.querySelectorAll('.card-inner')].slice(0, 200).map((c) => c.offsetHeight));
 
 // el: the box to draw in. cardHtml(datum) makes a card the same way the other view does.
 export function createFamilyGraph(el, people, { mainId, cardHtml, onPick }) {
@@ -454,10 +427,17 @@ export function createFamilyGraph(el, people, { mainId, cardHtml, onPick }) {
   const sel = d3.select(el);
   sel.call(zoom).on('dblclick.zoom', null);
 
+  let lines = null;
+  let cardH = 72;
+  // Whose lines are drawn in teal: whoever the mouse is over, or else the chosen person.
+  let hover = null;
+  const paintLines = () => {
+    if (lines) drawLines(view, lines, { highlight: hover ?? main, cardH });
+  };
+
   const draw = () => {
     if (!current.some((p) => p.id === anchor)) anchor = current.some((p) => p.id === main) ? main : current[0]?.id;
     layout = layoutFamily(current, anchor);
-    drawLinks(view, current, layout);
     const html = [];
     for (const p of current) {
       const n = layout.nodes.get(p.id);
@@ -466,7 +446,25 @@ export function createFamilyGraph(el, people, { mainId, cardHtml, onPick }) {
         style="left:${n.x}px;top:${n.y}px">${cardHtml({ data: p })}</div>`);
     }
     cards.innerHTML = html.join('');
+    cardH = cardHeight(cards);
+    lines = linesModel(current, layout);
+    planLanes(lines.families, cardH);
+    paintLines();
   };
+
+  el.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const id = e.target.closest?.('.fg-card')?.dataset.id ?? null;
+    if (id !== hover) {
+      hover = id;
+      paintLines();
+    }
+  });
+  el.addEventListener('pointerleave', () => {
+    if (hover === null) return;
+    hover = null;
+    paintLines();
+  });
 
   el.addEventListener('click', (e) => {
     const card = e.target.closest('.fg-card');
@@ -492,6 +490,7 @@ export function createFamilyGraph(el, people, { mainId, cardHtml, onPick }) {
     setMain(id) {
       main = String(id);
       cards.querySelectorAll('.fg-card').forEach((c) => c.classList.toggle('is-main', c.dataset.id === main));
+      paintLines();
     },
     // area: the part of the screen not covered by the search box or the open panel.
     centerOn(id, { top = 64, bottom, right, scale, time = 600 } = {}) {

@@ -6,6 +6,7 @@ import {
 import { editPersonModal, addRelativeModal, partnerLabel, partnersHeading } from '../forms.js';
 import { profilePhotoModal } from '../photo.js';
 import { createFamilyGraph } from '../familygraph.js';
+import { planLanes, drawLines } from '../treelines.js';
 import {
   canPickViewer, pickedViewer, setViewer, whoAreYouModal, chooseViewer, clearViewer, viewerNudgeHidden, hideViewerNudge,
 } from '../viewer.js';
@@ -18,73 +19,172 @@ const MODE_KEY = 'tree-mode';
 const showEveryone = () => localStorage.getItem(MODE_KEY) === 'all';
 // Whose card is open in the side panel, so live updates can refresh it.
 let panelId = null;
-// Links someone marked as a guess: "child|parent" and "a|b" for couples.
-let guesses = { parents: new Set(), spouses: new Set() };
+// The lines on the usual view. The chart library's own lines are hidden and
+// these are drawn in their place, so every family gets its own lane, crossings
+// hop over each other and the chosen person's lines are teal (see treelines.js).
+const lines = { refs: null, start: new Map(), prev: new Map(), timer: null, hover: null, main: null, cardH: 72 };
+const SVGNS = 'http://www.w3.org/2000/svg';
+const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+const hasId = (list, id) => (list || []).map(String).includes(String(id));
+const infoOf = (n) => n.data.data || {};
 
 let cardSpacing = 250;
 
-function readGuesses(people) {
-  const parents = new Set();
-  const spouses = new Set();
-  for (const p of people) {
-    for (const parent of p.data.guess_parents || []) parents.add(`${p.id}|${parent}`);
-    for (const other of p.data.guess_spouses || []) spouses.add([p.id, String(other)].sort().join('|'));
-  }
-  guesses = { parents, spouses };
-}
-
-function linkIsGuess(l) {
-  const id = (n) => String(n?.data?.id ?? '');
-  if (l.spouse) return guesses.spouses.has([id(l.source), id(l.target)].sort().join('|'));
-  const child = l.is_ancestry ? l.source : l.target;
-  const parents = [].concat(l.is_ancestry ? l.target : l.source).filter(Boolean);
-  return parents.some((parent) => guesses.parents.has(`${id(child)}|${id(parent)}`));
-}
-
-// Guessed links are drawn dashed with a "?" in the middle.
-function markGuesses(delay = 700) {
-  if (!chart) return;
+function lineLayer() {
   const svg = chart.svg;
-  const links = svg.querySelector('.links_view');
-  if (!links) return;
-  let marks = svg.querySelector('.guess_marks');
-  if (!marks) {
-    marks = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    marks.setAttribute('class', 'guess_marks');
-    links.after(marks);
+  let layer = svg.querySelector('g.tl');
+  if (!layer) {
+    layer = document.createElementNS(SVGNS, 'g');
+    layer.setAttribute('class', 'tl');
+    svg.querySelector('.links_view').after(layer);
   }
-  marks.replaceChildren();
-  window.d3.select(links).selectAll('path.link').each(function mark(l) {
-    const guess = linkIsGuess(l);
-    this.classList.toggle('link-guess', guess);
-    if (!guess || !Array.isArray(l.d)) return;
-    const pts = l.d;
-    let x = (pts[2]?.[0] + pts[3]?.[0]) / 2;
-    let y = pts[2]?.[1];
-    if (l.spouse) {
-      // Put the mark in the gap right next to the guessed partner. With two or more
-      // partners the middle of the line can sit behind someone else's card.
-      const a = pts[0];
-      const b = pts[pts.length - 1];
-      const count = (n) => n?.data?.rels?.spouses?.length || 0;
-      const [leaf, hub] = count(l.target) <= count(l.source) ? [b, a] : [a, b];
-      const half = Math.min(Math.abs(leaf[0] - hub[0]) / 2, cardSpacing / 2);
-      x = leaf[0] - Math.sign(leaf[0] - hub[0]) * half;
-      y = a[1];
+  return layer;
+}
+
+// The families and couples the chart is showing, pointing at its cards.
+function chartRefs(tree) {
+  const families = new Map();
+  const family = (parents, from, dx) => {
+    const key = parents.map((p) => p.tid).sort().join('|');
+    if (!families.has(key)) families.set(key, { parents: parents.map((p) => p.data.id), from, dx, kids: [] });
+    return families.get(key);
+  };
+  const couples = new Map();
+  const couple = (a, b) => {
+    const key = [a.tid, b.tid].sort().join('|');
+    if (couples.has(key)) return;
+    const ia = infoOf(a);
+    const ib = infoOf(b);
+    couples.set(key, {
+      a,
+      b,
+      guess: hasId(ia.guess_spouses, b.data.id) || hasId(ib.guess_spouses, a.data.id),
+      ex: hasId(ia.ex_spouses, b.data.id) || hasId(ib.ex_spouses, a.data.id),
+    });
+  };
+  for (const d of tree.data) {
+    // Up to their parents (and the brothers and sisters of the chosen person).
+    if (d.parents?.length) {
+      const ps = d.parents;
+      const ax = mean(ps.map((p) => p.x));
+      family(ps, ps[0], ax - ps[0].x).kids.push({ node: d, guess: ps.some((p) => hasId(infoOf(d).guess_parents, p.data.id)) });
     }
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    g.setAttribute('class', 'guess-mark');
-    g.setAttribute('transform', `translate(${x}, ${y})`);
-    g.style.animationDelay = `${delay}ms`;
-    g.innerHTML = '<circle r="11"></circle><text dy="4.5" text-anchor="middle">?</text><title>This link is a guess</title>';
-    marks.appendChild(g);
+    // Down to their children, from the middle of the couple they had them with.
+    if (!d.is_ancestry && d.children?.length) {
+      for (const c of d.children) {
+        const other = (d.spouses || []).find((sp) => c.data.rels.parents.includes(sp.data.id));
+        const ps = other ? [d, other] : [d];
+        const ax = other ? (Number.isFinite(other.sx) ? other.sx : (d.x + other.x) / 2) : d.x;
+        family(ps, d, ax - d.x).kids.push({ node: c, guess: ps.some((p) => hasId(infoOf(c).guess_parents, p.data.id)) });
+      }
+    }
+    for (const sp of d.spouses || []) couple(d, sp);
+    if (d.coparent) couple(d, d.coparent);
+  }
+  return { families: [...families.values()], couples: [...couples.values()] };
+}
+
+// Where every line is at step t (0 to 1) of the cards sliding into place.
+function linesAt(t) {
+  const { refs, start } = lines;
+  const pos = (n) => {
+    const s = start.get(n) || n;
+    return { x: s.x + (n.x - s.x) * t, y: s.y + (n.y - s.y) * t };
+  };
+  const families = refs.families.map((f, i) => {
+    const o = pos(f.from);
+    return {
+      parents: f.parents,
+      tops: [{ x: o.x + f.dx, y: o.y }],
+      kids: f.kids.map((k) => ({ id: k.node.data.id, ...pos(k.node), guess: k.guess })),
+      frac: refs.fracs?.[i],
+    };
   });
+  const partners = (n) => n.data.rels.spouses?.length || 0;
+  const couples = refs.couples.map((c) => {
+    const a = pos(c.a);
+    const b = pos(c.b);
+    // The "?" goes in the gap next to the guessed partner. With two or more
+    // partners the middle of the line can sit behind someone else's card.
+    const [leaf, hub] = partners(c.b) <= partners(c.a) ? [b, a] : [a, b];
+    const half = Math.min(Math.abs(leaf.x - hub.x) / 2, cardSpacing / 2);
+    return {
+      ids: [c.a.data.id, c.b.data.id],
+      d: `M ${a.x} ${a.y} L ${b.x} ${b.y}`,
+      guess: c.guess,
+      ex: c.ex,
+      mark: { x: leaf.x - Math.sign(leaf.x - hub.x) * half, y: a.y },
+    };
+  });
+  return { families, couples };
+}
+
+function paintLines(t = 1) {
+  if (!chart || !lines.refs) return;
+  drawLines(lineLayer(), linesAt(t), { highlight: lines.hover ?? lines.main, cardH: lines.cardH });
+}
+
+// When the first drawing of the tree is done: the cards come in one generation after another.
+function introTime(tree, time) {
+  const level = time * 0.4;
+  const up = Math.max(0, ...tree.data.map((d) => (d.is_ancestry ? d.depth : 0)));
+  let most = 0;
+  for (const d of tree.data) {
+    let delay = d.depth * level;
+    if ((d.depth !== 0 || d.spouse) && !d.is_ancestry) delay += up * level + (d.spouse ? level : 0) + d.depth * level;
+    most = Math.max(most, delay);
+  }
+  return most + time * 0.6;
+}
+
+const TRANSITION = 600;
+
+function drawChartLines({ initial = false } = {}) {
+  if (!chart) return;
+  const tree = chart.store.getTree();
+  if (!tree?.data?.length) return;
+  lines.refs = chartRefs(tree);
+  lines.main = tree.data.find((d) => d.data.main)?.data.id ?? null;
+  lines.start = new Map(tree.data.map((n) => [n, lines.prev.get(n.tid)
+    || (Number.isFinite(n._x) ? { x: n._x, y: n._y } : { x: n.x, y: n.y })]));
+  lines.prev = new Map(tree.data.map((n) => [n.tid, { x: n.x, y: n.y }]));
+  const box = $('#FamilyChart');
+  lines.cardH = Math.max(72, ...[...(box?.querySelectorAll('.card-inner') || [])].slice(0, 200).map((c) => c.offsetHeight));
+  const final = linesAt(1);
+  planLanes(final.families, lines.cardH);
+  lines.refs.fracs = final.families.map((f) => f.frac);
+  lines.timer?.stop();
+  lines.timer = null;
+  const layer = lineLayer();
+  if (initial) {
+    paintLines(1);
+    layer.style.transition = 'none';
+    layer.style.opacity = '0';
+    const wait = introTime(tree, TRANSITION);
+    requestAnimationFrame(() => {
+      layer.style.transition = `opacity 0.35s ease-out ${wait}ms`;
+      layer.style.opacity = '1';
+    });
+    return;
+  }
+  layer.style.transition = 'none';
+  layer.style.opacity = '1';
+  const ease = window.d3.easeCubic;
+  const timer = window.d3.timer((elapsed) => {
+    const t = Math.min(1, elapsed / TRANSITION);
+    try {
+      paintLines(ease(t));
+    } finally {
+      if (t >= 1 || lines.timer !== timer) timer.stop();
+      if (t >= 1 && lines.timer === timer) lines.timer = null;
+    }
+  });
+  lines.timer = timer;
 }
 
 function updateTree(opts = {}) {
   chart.updateTree(opts);
-  markGuesses(opts.initial ? 1100 : 650);
+  drawChartLines(opts);
 }
 
 function initials(name) {
@@ -189,7 +289,6 @@ export async function render(app, { query }) {
     return;
   }
 
-  readGuesses(people);
   const ids = new Set(people.map((p) => p.id));
   const wanted = query.get('person') || sessionStorage.getItem('tree-main') || (meId ? String(meId) : '') || String(s.root_person_id || '');
   const mainId = ids.has(wanted) ? wanted : (ids.has(String(s.root_person_id)) ? String(s.root_person_id) : people[0].id);
@@ -240,10 +339,23 @@ export async function render(app, { query }) {
       .setShowSiblingsOfMain(true);
     chart.setCardHtml()
       .setCardInnerHtmlCreator(cardHtml)
-      .setOnCardClick((_e, d) => selectPerson(d.data.id, { recenter: true }))
-      .setOnHoverPathToMain();
+      .setOnCardClick((_e, d) => selectPerson(d.data.id, { recenter: true }));
     chart.updateMainId(mainId);
     updateTree({ initial: true });
+    // With a mouse, the lines of whoever you point at turn teal.
+    const canvas = $('#FamilyChart');
+    canvas.addEventListener('pointerover', (e) => {
+      if (e.pointerType !== 'mouse' || !chart) return;
+      const id = e.target.closest?.('.card_cont')?.__data__?.data?.id ?? null;
+      if (id === lines.hover) return;
+      lines.hover = id;
+      if (!lines.timer) paintLines(1);
+    });
+    canvas.addEventListener('pointerleave', () => {
+      if (lines.hover === null) return;
+      lines.hover = null;
+      if (!lines.timer) paintLines(1);
+    });
     // Small trees fit nicely on screen. Bigger ones would get too tiny to read, so start zoomed in on one person.
     if (phone || people.length > 14) centerOnMain(0);
   }
@@ -273,6 +385,8 @@ export async function render(app, { query }) {
   if (query.get('person')) showPanel(mainId);
 
   return () => {
+    lines.timer?.stop();
+    Object.assign(lines, { refs: null, start: new Map(), prev: new Map(), timer: null, hover: null, main: null });
     chart = null;
     graph = null;
     graphMain = null;
@@ -298,7 +412,6 @@ export function live() {
     }
     if (graph) graph.update(people);
     else {
-      readGuesses(people);
       chart.updateData(people);
       updateTree({ tree_position: 'inherit' });
     }
@@ -339,7 +452,6 @@ async function refreshTree(focusId) {
     return;
   }
   if (!chart) return;
-  readGuesses(people);
   chart.updateData(people);
   if (focusId && people.some((p) => p.id === String(focusId))) chart.updateMainId(String(focusId));
   updateTree({ tree_position: 'inherit' });
