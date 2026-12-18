@@ -4,6 +4,7 @@ import {
   html, setHTML, $, $$, avatar, showError, toast, busy, confirmDialog, formData, icon, personRow, invalidatePeople,
 } from '../ui.js';
 import { editPersonModal } from '../forms.js';
+import { appCard } from '../install.js';
 
 export async function render(app) {
   const data = await api.get('/api/me');
@@ -21,6 +22,7 @@ export async function render(app) {
             Use the editor password as the family code and you will stay an editor.</p>
           <a class="btn btn-big" href="#/join">Make my account</a>
         </div>
+        ${appCard()}
         <div class="list">
           ${isEditor() ? html`<a class="row" href="#/settings"><span class="row-text"><span class="row-title">Settings</span><span class="row-sub">Family accounts, AI, backups</span></span><span class="row-end">${icon('settings')}</span></a>` : ''}
           <button class="row" id="sign-out"><span class="row-text"><span class="row-title">Sign out</span></span><span class="row-end">${icon('logout')}</span></button>
@@ -81,6 +83,7 @@ export async function render(app) {
         </div>
       </div>
 
+      ${appCard()}
       <div class="list section">
         ${isEditor() ? html`<a class="row" href="#/settings"><span class="row-text"><span class="row-title">Settings</span><span class="row-sub">Family accounts, AI, backups</span></span><span class="row-end">${icon('settings')}</span></a>` : ''}
         <button class="row" id="sign-out"><span class="row-text"><span class="row-title">Sign out</span></span><span class="row-end">${icon('logout')}</span></button>

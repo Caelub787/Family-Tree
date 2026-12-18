@@ -323,6 +323,46 @@ details.more[open] > summary::before { content: '− '; }
 .cal-about input { width: 20px; height: 20px; }
 .cal-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; }
 
+/* ---------- Place picker ---------- */
+.place-btn .date-text { white-space: normal; line-height: 1.3; padding: 9px 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.place-sheet .field, .place-sheet label { margin-bottom: 12px; }
+.place-help { margin: 0 0 14px; line-height: 1.45; }
+.place-sheet .picker-list { max-height: 240px; }
+.picker-item.active { background: var(--accent-soft); }
+.combo-input { padding-right: 44px; }
+.combo-x { position: absolute; right: 4px; top: 10px; width: 38px; height: 38px; border: 0; border-radius: 10px; background: none; color: var(--muted); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.combo-x[hidden] { display: none; }
+.combo-x:hover { background: rgba(30, 28, 60, 0.06); }
+.combo-x svg { width: 17px; height: 17px; }
+.place-preview { display: flex; flex-direction: column; gap: 3px; padding: 11px 13px; margin: 4px 0 6px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.place-preview > span { font-size: 0.76rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); }
+.place-preview strong { font-weight: 600; color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
+.place-preview strong.muted { color: var(--muted); font-weight: 400; }
+.place-credit { margin: 8px 0 0; font-size: 0.74rem; color: var(--muted); text-align: right; }
+.place-credit a { color: inherit; }
+.place-link { color: inherit; text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; }
+
+/* ---------- Get the app ---------- */
+.app-nudge {
+  position: fixed; z-index: 150; left: 12px; right: 12px; bottom: calc(var(--tab-h) + 12px);
+  display: flex; align-items: center; gap: 12px; padding: 12px 10px 12px 12px;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 18px; box-shadow: var(--shadow-lg);
+  animation: fade-in 0.2s ease-out;
+}
+.app-nudge img, .app-card img, .app-steps-head img { border-radius: 12px; flex-shrink: 0; }
+.app-nudge-text, .app-card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 0.86rem; line-height: 1.35; color: var(--ink-soft); }
+.app-nudge-text strong, .app-card-text strong { font-size: 0.98rem; color: var(--ink); }
+.app-nudge .btn { flex-shrink: 0; }
+.app-nudge-x { flex-shrink: 0; width: 36px; height: 36px; }
+body.typing .app-nudge { display: none; }
+@media (min-width: 960px) { .app-nudge { left: auto; right: 20px; bottom: 20px; width: 440px; } }
+.app-card { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
+.app-card .btn { flex-shrink: 0; }
+.app-steps-head { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
+.app-steps-head p { margin: 0; }
+.steps { margin: 10px 0 12px; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; line-height: 1.45; }
+.inline-ic { width: 18px; height: 18px; vertical-align: -3px; color: var(--accent); }
+
 /* ---------- Notices, badges, chips ---------- */
 .notice { background: #f6f3fd; border: 1px solid var(--lav-line); border-radius: 14px; padding: 12px 14px; margin: 12px 0; }
 .notice-error { background: var(--danger-soft); border-color: #f0c5cd; }
@@ -335,6 +375,13 @@ details.more[open] > summary::before { content: '− '; }
 .notice-who.small { display: block; }
 .place-nudge { color: var(--lav-ink); text-decoration: none; margin-bottom: 12px; font-size: 0.92rem; line-height: 1.4; }
 .place-nudge > svg { width: 22px; height: 22px; flex-shrink: 0; margin-top: 1px; }
+button.place-nudge { width: 100%; text-align: left; font: inherit; font-size: 0.92rem; cursor: pointer; }
+.viewer-now { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); font-size: 0.95rem; }
+.viewer-now .link-btn { display: inline; margin-left: 4px; }
+.viewer-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 8px 12px; border-radius: 12px; background: var(--lav-soft); color: var(--lav-ink); font-size: 0.9rem; }
+.viewer-bar > svg { width: 18px; height: 18px; flex-shrink: 0; }
+.viewer-bar span { flex: 1; min-width: 0; }
+.viewer-bar .link-btn { flex-shrink: 0; }
 .notice-who.small .btn { margin-top: 0; }
 .who-mark { width: 32px; height: 32px; border-radius: 50%; background: var(--lav); color: #fff; font: 800 1.05rem/1 var(--serif); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 650; background: var(--bg-deep); color: var(--ink-soft); text-transform: capitalize; }
@@ -467,6 +514,11 @@ a.row:hover, button.row:hover { background: var(--surface-2); }
 .tree-banner { position: absolute; z-index: 19; top: 68px; left: 12px; right: 12px; max-width: 420px; display: flex; align-items: center; gap: 10px; padding: 11px 12px 11px 14px; background: var(--lav); color: #fff; border-radius: 14px; box-shadow: var(--shadow-lg); text-decoration: none; font-weight: 600; font-size: 0.92rem; }
 .tree-banner svg { width: 20px; height: 20px; flex-shrink: 0; }
 .tree-banner span { flex: 1; }
+.tree-banner-pick { padding: 0; gap: 0; }
+.tree-banner-pick button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.tree-banner-main { flex: 1; display: flex; align-items: center; gap: 10px; padding: 11px 4px 11px 14px; text-align: left; }
+.tree-banner-x { display: inline-flex; align-items: center; justify-content: center; width: 44px; align-self: stretch; opacity: 0.85; }
+.viewer-link { margin: 2px 0 8px; font-size: 0.9rem; }
 .tree-controls { position: absolute; z-index: 20; left: 12px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
 .tree-controls button { width: 46px; height: 46px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--ink-soft); -webkit-tap-highlight-color: transparent; }
 .tree-controls button svg { width: 22px; height: 22px; }

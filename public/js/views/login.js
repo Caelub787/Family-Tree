@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { state, loadSettings, go, me, signOut } from '../app.js';
-import { html, setHTML, $, $$, showError, busy, avatar } from '../ui.js';
+import { html, setHTML, $, $$, showError, busy, avatar, icon } from '../ui.js';
+import { canOfferInstall } from '../install.js';
 
 export async function render(app, { params, query }) {
   const s = state.settings;
@@ -39,6 +40,7 @@ export async function render(app, { params, query }) {
           </div>
           ${mode === 'login' ? (shared ? sharedForm() : loginForm()) : joinForm()}
         </div>
+        ${canOfferInstall() ? html`<p class="center small" style="margin-top:18px"><button type="button" class="link-btn" data-get-app>${icon('download')} Get the app for your phone or computer</button></p>` : ''}
       </div>`);
     $$('[data-mode]').forEach((b) => {
       b.onclick = () => {

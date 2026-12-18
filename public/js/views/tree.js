@@ -5,6 +5,9 @@ import {
 } from '../ui.js';
 import { editPersonModal, addRelativeModal } from '../forms.js';
 import { profilePhotoModal } from '../photo.js';
+import {
+  canPickViewer, pickedViewer, setViewer, whoAreYouModal, chooseViewer, clearViewer, viewerNudgeHidden, hideViewerNudge,
+} from '../viewer.js';
 
 let chart = null;
 // Links someone marked as a guess: "child|parent" and "a|b" for couples.
@@ -127,6 +130,8 @@ function zoomBy(amount) {
 export async function render(app, { query }) {
   const { people, me: meId } = await api.get('/api/tree');
   const s = state.settings;
+  // A visitor's pick of who they are points at someone who was deleted.
+  if (pickedViewer() && !meId) setViewer(null);
 
   if (!people.length) {
     setHTML(app, html`
@@ -164,6 +169,10 @@ export async function render(app, { query }) {
         <div class="tree-search" id="tree-search"></div>
       </div>
       ${needsPlacing() ? html`<a class="tree-banner" href="#/place">${icon('userPlus')}<span>Add yourself to the tree to see how everyone is related to you</span>${icon('right')}</a>` : ''}
+      ${canPickViewer() && !meId && !viewerNudgeHidden() ? html`<div class="tree-banner tree-banner-pick">
+        <button type="button" class="tree-banner-main" id="who-are-you">${icon('user')}<span>Who are you? Pick yourself to see how everyone is related to you</span></button>
+        <button type="button" class="tree-banner-x" id="who-hide" aria-label="Hide this">${icon('x')}</button>
+      </div>` : ''}
       <div id="FamilyChart" class="f3 tree-canvas"></div>
       <div class="tree-controls">
         <button id="zoom-in" aria-label="Zoom in">${icon('plus')}</button>
@@ -202,6 +211,15 @@ export async function render(app, { query }) {
   };
   const meBtn = $('#tree-me');
   if (meBtn) meBtn.onclick = () => selectPerson(String(meId), { recenter: true });
+  const who = $('#who-are-you');
+  if (who) who.onclick = () => whoAreYouModal();
+  const whoHide = $('#who-hide');
+  if (whoHide) {
+    whoHide.onclick = () => {
+      hideViewerNudge();
+      whoHide.closest('.tree-banner').remove();
+    };
+  }
 
   if (query.get('person')) showPanel(mainId);
 
@@ -320,6 +338,9 @@ async function showPanel(id) {
       ${isFamily() ? html`<button class="btn btn-small" data-act="relative">${icon('plus')} Add relative</button>` : ''}
       ${canUseAI() && !p.living ? html`<a class="btn btn-small" href="#/person/${p.id}?research=1">${icon('globe')} Find records</a>` : ''}
     </div>
+    ${canPickViewer() ? (detail.is_me
+      ? html`<button type="button" class="link-btn viewer-link" data-act="not-me">Not you? Change who you are</button>`
+      : html`<button type="button" class="link-btn viewer-link" data-act="is-me">${icon('user')} This is me</button>`) : ''}
     ${rel('Parents', detail.parents)}
     ${rel(detail.partners.length > 1 ? 'Partners' : 'Partner', detail.partners)}
     ${rel('Children', detail.children)}
@@ -350,6 +371,10 @@ async function showPanel(id) {
   if (photoBtn) {
     photoBtn.onclick = () => profilePhotoModal(p, { docs: detail.documents, onSaved: () => { refreshTree(p.id); showPanel(p.id); } });
   }
+  const isMeBtn = $('[data-act=is-me]', panel);
+  if (isMeBtn) isMeBtn.onclick = () => chooseViewer(p.id);
+  const notMeBtn = $('[data-act=not-me]', panel);
+  if (notMeBtn) notMeBtn.onclick = () => clearViewer();
   const addRel = $('[data-act=relative]', panel);
   if (addRel) addRel.onclick = () => addRelativeModal(detail, { onSaved: () => { refreshTree(p.id); showPanel(p.id); } });
 }

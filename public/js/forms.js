@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { html, $, $$, openModal, formData, busy, showError, toast, personPicker, invalidatePeople, icon } from './ui.js';
 import { dateField } from './datefield.js';
+import { placeField, placeBox } from './placefield.js';
 
 // Other names someone went by. Same list as the server.
 export const NAME_TYPES = {
@@ -77,7 +78,7 @@ function nameRow(n = {}) {
 
 export function homeRow(h = {}) {
   return html`<div class="list-row" data-row>
-    <label>Town or area<input data-f="place" value="${h.place || ''}" placeholder="Solvang, California" autocomplete="off"></label>
+    <div class="field"><span class="field-label">Town or area</span>${placeField('', h.place, { field: 'place', placeholder: 'Pick the town', title: 'Town or area' })}</div>
     <label>Street address <span class="hint-inline">if you know it</span><input data-f="address" value="${h.address || ''}" placeholder="123 Main Street" autocomplete="off"></label>
     <div class="grid-2">
       ${dateBox('Moved in', '', h.from, { field: 'from', placeholder: 'When they got there' })}
@@ -164,13 +165,13 @@ export function personFields(p = {}, { lockLiving = false } = {}) {
     </div></fieldset>
     <div class="grid-2">
       ${dateBox('Birthday', 'birth_date', p.birth_date, { placeholder: 'Pick their birthday' })}
-      <label>Birth place<input name="birth_place" value="${p.birth_place || ''}" placeholder="Town, state or country"></label>
+      ${placeBox('Birth place', 'birth_place', p.birth_place, { placeholder: 'Pick where they were born' })}
     </div>
     ${lockLiving ? '' : html`<label class="check"><input type="checkbox" name="living" ${living ? 'checked' : ''} data-auto="${isNew ? '1' : ''}"><span>Still living
       <span class="hint">Their dates, places and story are only shown to signed in family.</span></span></label>
     <div class="grid-2 death-fields">
       ${dateBox('Death date', 'death_date', p.death_date)}
-      <label>Death place<input name="death_place" value="${p.death_place || ''}"></label>
+      ${placeBox('Death place', 'death_place', p.death_place, { placeholder: 'Pick where they died' })}
     </div>`}
     <details class="more" ${extra ? 'open' : ''}><summary>More details</summary>
       <div class="grid-2">
@@ -179,7 +180,7 @@ export function personFields(p = {}, { lockLiving = false } = {}) {
       </div>
       <label>Maiden or birth surname<input name="maiden_name" value="${p.maiden_name || ''}" placeholder="If it changed when they married"></label>
       <div class="grid-2">
-        ${lockLiving ? '' : html`<label>Buried at<input name="burial_place" value="${p.burial_place || ''}" placeholder="Cemetery and town"></label>`}
+        ${lockLiving ? '' : placeBox('Buried at', 'burial_place', p.burial_place, { placeholder: 'Pick the town', title: 'Where they are buried' })}
         <label>Work<input name="occupation" value="${p.occupation || ''}" placeholder="Farmer, nurse, teacher..."></label>
       </div>
       <div class="list-block">
@@ -354,7 +355,7 @@ export function partnershipFields(pt = {}) {
     <fieldset><legend>How were they together?</legend>${seg('kind', PARTNER_KINDS, kind)}</fieldset>
     <div class="grid-2 pt-start">
       ${dateBox(START_LABEL[kind] || 'Date', 'start_date', pt.union_date || pt.start_date, { labelAttr: 'start-label' })}
-      <label><span data-place-label>${PLACE_LABEL[kind] || 'Where'}</span><input name="start_place" value="${pt.union_place || pt.start_place || ''}" placeholder="Town or church"></label>
+      <div class="field"><span class="field-label" data-place-label>${PLACE_LABEL[kind] || 'Where'}</span>${placeField('start_place', pt.union_place || pt.start_place, { placeholder: 'Pick the town', title: 'Where' })}</div>
     </div>
     <fieldset><legend>Did it end?</legend>${seg('end_reason', END_CHOICES, pt.union_end_reason || pt.end_reason || '')}</fieldset>
     <div class="pt-end">${dateBox('When it ended', 'end_date', pt.union_end || pt.end_date, { labelAttr: 'end-label' })}</div>

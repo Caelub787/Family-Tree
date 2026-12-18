@@ -6,6 +6,7 @@ import {
   html, setHTML, $, $$, avatar, showError, toast, busy, personPicker, getPeopleList, invalidatePeople, icon, raw, confirmDialog,
 } from '../ui.js';
 import { dateField } from '../datefield.js';
+import { placeField } from '../placefield.js';
 
 const RELS = [
   { key: 'parent', label: 'My mom or dad', steps: ['child'], who: [] },
@@ -120,7 +121,7 @@ export async function render(app) {
       </div></fieldset>
       <div class="grid-2">
         <div class="field"><span class="field-label">Birthday <span class="hint-inline">if you know it</span></span>${dateField('', p.birth_date, { field: 'birth_date', placeholder: 'Pick a birthday' })}</div>
-        ${isMe ? html`<label>Birth place<input data-field="birth_place" value="${p.birth_place || ''}" placeholder="Town, state or country"></label>` : ''}
+        ${isMe ? html`<div class="field"><span class="field-label">Birth place</span>${placeField('', p.birth_place, { field: 'birth_place', placeholder: 'Pick where you were born', title: 'Where you were born' })}</div>` : ''}
       </div>
       ${!isMe ? html`<label class="check"><input type="checkbox" data-field="living" ${p.living ? 'checked' : ''}><span>Still living</span></label>` : ''}
       ${node.relation === 'child' && node.prevId && node.partners.length && node.choice === 'new' ? html`

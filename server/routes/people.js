@@ -31,7 +31,16 @@ function mustGetPerson(id) {
   return p;
 }
 
-const myPersonId = (req) => req.user?.person_id || null;
+// Who the labels ("your mother") are worked out from. Family accounts use the
+// person they are on the tree. Visitors, and the shared editor password, can
+// pick who they are with "Who are you?", sent as the X-Viewer header. It only
+// changes the labels, never what anyone is allowed to see or do.
+const myPersonId = (req) => {
+  if (req.user) return req.user.person_id || null;
+  const id = Number(req.get('x-viewer'));
+  if (!Number.isInteger(id) || id <= 0) return null;
+  return db.prepare('SELECT 1 FROM people WHERE id = ?').get(id) ? id : null;
+};
 
 const otherNamesText = (p) => parseJSON(p.other_names, []).map((n) => n.name).join(' ');
 

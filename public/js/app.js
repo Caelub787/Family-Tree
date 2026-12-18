@@ -13,6 +13,8 @@ import * as meView from './views/me.js';
 import * as placeView from './views/place.js';
 import * as sortView from './views/sort.js';
 import { installDatePickers } from './datefield.js';
+import { installPlacePickers } from './placefield.js';
+import { startInstallWatch } from './install.js';
 
 export const state = { settings: null };
 
@@ -21,6 +23,9 @@ export async function loadSettings() {
   // Relationship labels depend on who is signed in, so fetch the people list fresh next time.
   invalidatePeople();
   document.title = state.settings.site_title;
+  // The name under the icon when someone adds it to an iPhone home screen.
+  const t = state.settings.site_title;
+  $('#app-title')?.setAttribute('content', t.length <= 14 ? t : 'Family Tree');
   $('#site-title').textContent = state.settings.site_title;
   drawNav();
   return state.settings;
@@ -154,7 +159,20 @@ export async function route() {
   const hash = location.hash.replace(/^#/, '').split('#')[0] || '/';
   const [path, queryString] = hash.split('?');
   const query = new URLSearchParams(queryString || '');
-  if (!state.settings) await loadSettings();
+  if (!state.settings) {
+    try {
+      await loadSettings();
+    } catch (err) {
+      // Usually no internet, like opening the installed app on a plane.
+      setHTML($('#app'), html`<div class="page narrow"><div class="empty-hero">
+        <img src="/img/icon.svg" alt="">
+        <h1>Can't reach the archive</h1>
+        <p class="muted">${err.status ? err.message : 'It looks like there is no internet right now. Connect and it will open.'}</p>
+        <button class="btn btn-primary" id="retry">Try again</button></div></div>`);
+      $('#retry').onclick = () => route();
+      return;
+    }
+  }
   closeAllModals();
   let match = null;
   let found = routes.find((r) => (match = path.match(r.path)));
@@ -249,6 +267,11 @@ function watchKeyboard() {
 }
 
 installDatePickers();
+installPlacePickers();
+startInstallWatch();
 watchKeyboard();
 window.addEventListener('hashchange', route);
+window.addEventListener('online', () => {
+  if (!state.settings) route();
+});
 route();

@@ -10,6 +10,10 @@ export class ApiError extends Error {
 
 async function request(method, url, body) {
   const opts = { method, headers: {}, credentials: 'same-origin' };
+  // Who a visitor said they are ("Who are you?"), so labels read "your mother".
+  // The server ignores it for family accounts.
+  const viewer = localStorage.getItem('viewer-person');
+  if (viewer) opts.headers['X-Viewer'] = viewer;
   if (body instanceof FormData) opts.body = body;
   else if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';

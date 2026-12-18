@@ -9,6 +9,7 @@ import {
   PARENT_WORD, CHILD_WORD, NAME_TYPES,
 } from '../forms.js';
 import { profilePhotoModal } from '../photo.js';
+import { canPickViewer, chooseViewer, clearViewer } from '../viewer.js';
 
 let stopWatching = null;
 
@@ -35,6 +36,8 @@ export async function render(app, { params, query }) {
   const user = me();
   const canClaim = !!user && !user.person_id && p.living && !detail.account_name;
   const fact = (label, value) => (value ? html`<dt>${label}</dt><dd>${value}</dd>` : '');
+  // Places open in the phone's map app.
+  const placeFact = (label, value) => (value ? html`<dt>${label}</dt><dd><a class="place-link" href="${mapUrl(value)}" target="_blank" rel="noopener">${value}</a></dd>` : '');
 
   const relGroup = (label, list, relation) => (list.length ? html`
     <div class="fam-group">
@@ -84,10 +87,12 @@ export async function render(app, { params, query }) {
             ${detail.is_me ? html`<span class="pill pill-you">This is you</span>` : detail.relationship ? html`<span class="pill">Your ${detail.relationship}</span>` : ''}
             ${detail.account_name && !detail.is_me ? html`<span class="pill pill-teal">${icon('check')} On the site</span>` : ''}
           </div>
+          ${canPickViewer() && detail.is_me ? html`<button type="button" class="link-btn" data-act="not-me">Not you? Change who you are</button>` : ''}
           ${detail.added_by ? html`<div class="muted small">Added by ${detail.added_by}</div>` : ''}
           <div class="action-row">
             <a class="btn btn-small" href="#/?person=${p.id}">${icon('tree')} In the tree</a>
             ${canClaim ? html`<button class="btn btn-small btn-clay" data-act="claim">${icon('user')} This is me</button>` : ''}
+            ${canPickViewer() && !detail.is_me ? html`<button class="btn btn-small btn-clay" data-act="pick-me" title="See how everyone is related to this person">${icon('user')} This is me</button>` : ''}
             ${detail.can_edit ? html`<button class="btn btn-small" data-act="edit">${icon('edit')} Edit</button>` : ''}
             ${family ? html`<button class="btn btn-small" data-act="relative">${icon('plus')} Add relative</button>` : ''}
             ${family ? html`<a class="btn btn-small" href="#/upload?person=${p.id}">${icon('camera')} Add papers</a>` : ''}
@@ -106,10 +111,10 @@ export async function render(app, { params, query }) {
             <h2>Life</h2>
             <dl class="facts">
               ${fact('Born', p.birth_date)}
-              ${fact('Birth place', p.birth_place)}
+              ${placeFact('Birth place', p.birth_place)}
               ${fact('Died', p.death_date)}
-              ${fact('Death place', p.death_place)}
-              ${fact('Buried', p.burial_place)}
+              ${placeFact('Death place', p.death_place)}
+              ${placeFact('Buried', p.burial_place)}
               ${fact('Work', p.occupation)}
               ${names.length ? html`<dt>Other names</dt><dd><ul class="name-list">${names.map((n) => html`<li>
                 <strong>${n.name}</strong> <span class="muted small">${NAME_TYPES[n.type] || 'Other name'}${n.date ? `, ${n.date}` : ''}</span>
@@ -222,6 +227,8 @@ function wire(app, detail) {
   };
   on('[data-act=edit]', () => editPersonModal(p, { onSaved: rerender }));
   on('[data-act=relative]', () => addRelativeModal(detail, { onSaved: rerender }));
+  on('[data-act=pick-me]', () => chooseViewer(p.id));
+  on('[data-act=not-me]', () => clearViewer());
   on('[data-act=claim]', async () => {
     const ok = await confirmDialog(`Link your account to ${p.full_name}? The tree will then show how everyone is related to you.`, { okText: 'Yes, this is me', title: 'Is this you?' });
     if (!ok) return;

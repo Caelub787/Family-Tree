@@ -1,10 +1,14 @@
-import { isFamily, me, needsPlacing } from '../app.js';
+import { isFamily, needsPlacing } from '../app.js';
 import { html, setHTML, $, $$, getPeopleList, plural, personRow, icon } from '../ui.js';
 import { editPersonModal } from '../forms.js';
+import { canPickViewer, pickedViewer, setViewer, whoAreYouModal } from '../viewer.js';
 
 export async function render(app) {
   const people = await getPeopleList(true);
-  const placed = !!me()?.person_id;
+  const viewer = people.find((p) => p.is_me);
+  // A visitor's pick of who they are points at someone who was deleted.
+  if (pickedViewer() && !viewer) setViewer(null);
+  const placed = !!viewer;
   const filters = [['all', 'Everyone']];
   if (placed) filters.push(['mine', 'Related to me']);
   filters.push(['docs', 'Has papers'], ['nodates', 'Missing dates']);
@@ -20,6 +24,11 @@ export async function render(app) {
       </div>
       ${needsPlacing() ? html`<a class="notice notice-who place-nudge" href="#/place">${icon('userPlus')}
         <div><strong>Put yourself on the tree</strong><br>Then everyone here shows how they're related to you, like "your mother" or "your second cousin".</div></a>` : ''}
+      ${canPickViewer() ? (viewer
+        ? html`<div class="viewer-bar">${icon('user')}<span>Showing how everyone is related to <strong>${viewer.display_name}</strong></span>
+            <button type="button" class="link-btn" id="viewer-change">Change</button></div>`
+        : html`<button type="button" class="notice notice-who place-nudge" id="viewer-pick">${icon('user')}
+            <div><strong>Who are you?</strong><br>Pick yourself and everyone here shows how they're related to you, like "your mother" or "your second cousin".</div></button>`) : ''}
       <div class="search-bar">${icon('search')}<input type="search" id="people-q" placeholder="Search by name..." enterkeyhint="search"></div>
       <div class="filter-chips" id="people-filters" style="margin-top:10px">
         ${filters.map(([k, label]) => html`<button class="filter-chip ${k === filter ? 'on' : ''}" data-filter="${k}">${label}</button>`)}
@@ -51,6 +60,10 @@ export async function render(app) {
       : html`<div class="empty">No one found.</div>`);
   };
   $('#people-q').addEventListener('input', draw);
+  const pick = $('#viewer-pick');
+  if (pick) pick.onclick = () => whoAreYouModal();
+  const change = $('#viewer-change');
+  if (change) change.onclick = () => whoAreYouModal();
   $$('[data-filter]').forEach((b) => {
     b.onclick = () => {
       filter = b.dataset.filter;
