@@ -424,7 +424,8 @@ export function createFamilyGraph(el, people, { mainId, cardHtml, onPick }) {
     view.setAttribute('transform', t.toString());
     cards.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.k})`;
   };
-  const zoom = d3.zoom().scaleExtent([0.1, 2]).on('zoom', (e) => apply(e.transform));
+  // No limit on zooming in or out, the same as the main tree view.
+  const zoom = d3.zoom().scaleExtent([0, Infinity]).on('zoom', (e) => apply(e.transform));
   const sel = d3.select(el);
   sel.call(zoom).on('dblclick.zoom', null);
 
