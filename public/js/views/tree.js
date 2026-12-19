@@ -301,6 +301,12 @@ export async function render(app, { query }) {
   const ids = new Set(people.map((p) => p.id));
   const wanted = query.get('person') || sessionStorage.getItem('tree-main') || (meId ? String(meId) : '') || String(s.root_person_id || '');
   const mainId = ids.has(wanted) ? wanted : (ids.has(String(s.root_person_id)) ? String(s.root_person_id) : people[0].id);
+  // Home takes you back to yourself. Without knowing who you are, it goes to
+  // the person the tree starts on.
+  const youHere = meId && ids.has(String(meId));
+  const homeId = youHere ? String(meId)
+    : ids.has(String(s.root_person_id)) ? String(s.root_person_id) : String(people[0].id);
+  const homeLabel = youHere ? 'Back to you' : 'Go to the start of the tree';
 
   const everyone = showEveryone();
   setHTML(app, html`
@@ -320,8 +326,7 @@ export async function render(app, { query }) {
       <div class="tree-controls">
         <button id="zoom-in" aria-label="Zoom in">${icon('plus')}</button>
         <button id="zoom-out" aria-label="Zoom out">${icon('minus')}</button>
-        <button id="tree-home" aria-label="Go to the start of the tree" title="Go to the start of the tree">${icon('home')}</button>
-        ${meId && ids.has(String(meId)) ? html`<button id="tree-me" class="me-btn" aria-label="Show me" title="Show me">${icon('user')}</button>` : ''}
+        <button id="tree-home" aria-label="${homeLabel}" title="${homeLabel}">${icon('home')}</button>
       </div>
       <aside class="person-panel" id="person-panel" hidden></aside>
     </div>`);
@@ -383,12 +388,7 @@ export async function render(app, { query }) {
   });
   $('#zoom-in').onclick = () => zoomBy(1.3);
   $('#zoom-out').onclick = () => zoomBy(1 / 1.3);
-  $('#tree-home').onclick = () => {
-    const home = String(s.root_person_id || people[0].id);
-    selectPerson(ids.has(home) ? home : people[0].id, { recenter: true, openPanel: false });
-  };
-  const meBtn = $('#tree-me');
-  if (meBtn) meBtn.onclick = () => selectPerson(String(meId), { recenter: true });
+  $('#tree-home').onclick = () => selectPerson(homeId, { recenter: true, openPanel: false });
   const who = $('#who-are-you');
   if (who) who.onclick = () => whoAreYouModal();
   const whoHide = $('#who-hide');
