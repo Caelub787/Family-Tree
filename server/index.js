@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import multer from 'multer';
 import { PORT, ROOT_DIR, SESSION_SECRET, IS_PROD, EDIT_PASSWORD, AI_ENABLED, DATA_DIR } from './config.js';
-import { getSetting } from './db.js';
+import { getSetting, DEFAULT_TITLE } from './db.js';
 import { attachRole, login, logout, join, chooseAsPerson } from './auth.js';
 import accountRoutes from './routes/account.js';
 import peopleRoutes from './routes/people.js';
@@ -87,7 +87,7 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 // The app's name follows the site title set in Settings.
 const appShortName = (title) => (title.length <= 14 ? title : 'Family Tree');
 app.get('/manifest.webmanifest', (_req, res) => {
-  const title = getSetting('site_title', 'Our Family Archive');
+  const title = getSetting('site_title', DEFAULT_TITLE);
   res.type('application/manifest+json');
   res.set('Cache-Control', 'no-cache');
   res.send(JSON.stringify({

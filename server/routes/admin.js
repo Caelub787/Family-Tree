@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
 import yazl from 'yazl';
-import { db, getSetting, setSetting } from '../db.js';
+import { db, getSetting, setSetting, DEFAULT_TITLE } from '../db.js';
 import { DATA_DIR, UPLOAD_DIR, AVATAR_DIR, AI_ENABLED } from '../config.js';
 import {
   requireView, requireEditor, editingConfigured, sitePasswordOn, publicUser, joinCode, familyOnly, asPersonRow,
@@ -27,7 +27,7 @@ const cleanPhone = (v) => String(v || '').replace(/[^\d+().\s-]/g, '').replace(/
 // Public: what the page needs to draw itself, even before signing in.
 router.get('/settings', (req, res) => {
   const base = {
-    site_title: getSetting('site_title', 'Our Family Archive'),
+    site_title: getSetting('site_title', DEFAULT_TITLE),
     role: req.role,
     user: publicUser(req.user),
     can_view: req.canView,
@@ -64,7 +64,7 @@ router.get('/settings', (req, res) => {
 });
 
 router.put('/settings', requireEditor, (req, res) => {
-  if ('site_title' in req.body) setSetting('site_title', String(req.body.site_title || '').trim().slice(0, 120) || 'Our Family Archive');
+  if ('site_title' in req.body) setSetting('site_title', String(req.body.site_title || '').trim().slice(0, 120) || DEFAULT_TITLE);
   if ('site_intro' in req.body) setSetting('site_intro', String(req.body.site_intro || '').trim().slice(0, 5000));
   if ('root_person_id' in req.body) {
     const id = Number(req.body.root_person_id);

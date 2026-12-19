@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { ROOT_DIR } from './config.js';
-import { getSetting } from './db.js';
+import { getSetting, DEFAULT_TITLE } from './db.js';
 
 const PUBLIC = path.join(ROOT_DIR, 'public');
 const NM = path.join(ROOT_DIR, 'node_modules');
@@ -98,13 +98,18 @@ function build() {
 
 export const buildId = () => build().id;
 
+const escapeText = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\$/g, '$$$$');
 const escapeAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 // The page. An invite link gets a nicer preview when it's pasted into a text.
 export function sendIndex(req, res, { invite = false } = {}) {
-  let page = build().index;
+  const title = getSetting('site_title', DEFAULT_TITLE);
+  // The site's own name from the start, so the tab and the top bar never
+  // show a placeholder first.
+  let page = build().index
+    .replace(/<title>[^<]*<\/title>/, `<title>${escapeText(title)}</title>`)
+    .replace(/(id="site-title">)[^<]*(<\/span>)/, `$1${escapeText(title)}$2`);
   if (invite) {
-    const title = getSetting('site_title', 'Our Family Archive');
     const origin = `${req.protocol}://${req.get('host')}`;
     const tags = [
       `<meta property="og:title" content="${escapeAttr(`You're invited to ${title}`)}">`,
@@ -112,7 +117,7 @@ export function sendIndex(req, res, { invite = false } = {}) {
       `<meta property="og:image" content="${escapeAttr(`${origin}/img/icon-512.png`)}">`,
       '<meta property="og:type" content="website">',
     ].join('\n  ');
-    page = page.replace('</head>', `  ${tags}\n</head>`);
+    page = page.replace('</head>', () => `  ${tags}\n</head>`);
   }
   res.set('Cache-Control', 'no-cache');
   res.type('html').send(page);

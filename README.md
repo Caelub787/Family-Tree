@@ -1,4 +1,4 @@
-# Our Family Archive
+# Nana's Archive
 
 A website to keep all of Nana's old photos, letters, newspaper clippings and records in one place, with a family tree anyone can click through.
 

@@ -311,6 +311,12 @@ const migrations = [
     PRIMARY KEY (child_id, parent_id)
   );
   `,
+
+  // 9: the site is now called "Nana's Archive". A site still on the old
+  // name gets the new one; a name someone picked themselves stays.
+  `
+  UPDATE settings SET value = 'Nana''s Archive' WHERE key = 'site_title' AND value = 'Our Family Archive';
+  `,
 ];
 
 function migrate() {
@@ -390,6 +396,9 @@ db.prepare(`UPDATE jobs SET status = 'error', error = 'The server restarted befo
 db.prepare(`UPDATE documents SET ai_error = 'The server restarted before the AI finished. Please try again.',
   ai_status = CASE WHEN ai_updated_at IS NULL THEN 'error' ELSE 'done' END
   WHERE ai_status IN ('queued', 'running')`).run();
+
+// What the site is called until someone changes it in Settings.
+export const DEFAULT_TITLE = "Nana's Archive";
 
 export function getSetting(key, fallback = '') {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
