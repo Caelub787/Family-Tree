@@ -154,6 +154,10 @@ app.listen(PORT, () => {
   warmUpPlaces();
 });
 
+// A background task that trips up is written to the log. It shouldn't take the
+// whole site down (everyone would see Render's "Bad Gateway" page while it restarts).
+process.on('unhandledRejection', (err) => console.error('A background task failed:', err));
+
 // Fingerprint older files and save earlier readings into the AI's memory, in the background.
 setTimeout(() => fillMemoryGaps().catch((err) => console.error('Reading memory check failed:', err)), 2000);
 // Files removed more than 90 days ago (and not brought back by an undo) are cleared out now and then.

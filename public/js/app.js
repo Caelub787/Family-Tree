@@ -205,6 +205,42 @@ function drawFab(show) {
 let cleanup = null;
 let currentKey = '';
 
+// The site restarts for a minute or two after each update. Instead of an
+// error, the page says so, checks every few seconds, and opens by itself
+// once the site is back.
+let waitingForServer = false;
+function showRestarting(app) {
+  setHTML(app, html`<div class="page narrow"><div class="empty-hero" id="server-wait">
+    <img src="/img/icon.svg" alt="">
+    <h1>Back in a moment</h1>
+    <p class="muted">The archive is restarting, which takes a minute or two after an update.
+      This page opens by itself as soon as it's back.</p>
+    <p class="muted"><span class="spinner"></span> Waiting for it</p>
+    <button class="btn" id="retry">Try now</button></div></div>`);
+  $('#retry').onclick = () => route();
+  waitForServer();
+}
+
+async function waitForServer() {
+  if (waitingForServer) return;
+  waitingForServer = true;
+  let back = false;
+  try {
+    while (!back && document.getElementById('server-wait')) {
+      await new Promise((r) => setTimeout(r, 4000));
+      try {
+        const res = await fetch('/healthz', { cache: 'no-store' });
+        back = res.ok && (await res.text()) === 'ok';
+      } catch {
+        back = false;
+      }
+    }
+  } finally {
+    waitingForServer = false;
+  }
+  if (back && document.getElementById('server-wait')) route();
+}
+
 function allowed(found) {
   const s = state.settings;
   if (found.open) return true;
@@ -225,7 +261,13 @@ export async function route() {
     try {
       await loadSettings();
     } catch (err) {
+      if (err.restarting) {
+        showRestarting($('#app'));
+        return;
+      }
       // Usually no internet, like opening the installed app on a plane.
+      // It opens by itself when the internet comes back.
+      if (!err.status) window.addEventListener('online', () => !state.settings && route(), { once: true });
       setHTML($('#app'), html`<div class="page narrow"><div class="empty-hero">
         <img src="/img/icon.svg" alt="">
         <h1>Can't reach the archive</h1>
@@ -292,12 +334,15 @@ export async function route() {
     cleanup = await found.view.render(app, { params: match ? match.slice(1) : [], query, path });
   } catch (err) {
     console.error(err);
-    const needsSignIn = (err.status === 401 || err.status === 403) && !isFamily();
-    setHTML(app, html`<div class="page narrow"><div class="notice notice-error">${err.message || 'Something went wrong.'}</div>
-      <div class="action-row">
-        ${needsSignIn ? html`<a class="btn btn-primary" href="#/login">Sign in</a>` : ''}
-        <a class="btn" href="#/">Back to the family tree</a>
-      </div></div>`);
+    if (err.restarting) showRestarting(app);
+    else {
+      const needsSignIn = (err.status === 401 || err.status === 403) && !isFamily();
+      setHTML(app, html`<div class="page narrow"><div class="notice notice-error">${err.message || 'Something went wrong.'}</div>
+        <div class="action-row">
+          ${needsSignIn ? html`<a class="btn btn-primary" href="#/login">Sign in</a>` : ''}
+          <a class="btn" href="#/">Back to the family tree</a>
+        </div></div>`);
+    }
   }
   if (moved) {
     loadingBar(false);

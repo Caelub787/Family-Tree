@@ -133,6 +133,8 @@ Go to **Settings > Download full backup** every so often and keep the zip somewh
 
 Change these in Render under your site's **Environment** tab. The site restarts on its own after you save.
 
+While the site restarts (after a setting change or an update, usually a minute or two) Render can't reach it for a bit. Because the site has a disk, Render can't keep the old copy running while the new one starts. Anyone who has it open sees "Back in a moment", and the page opens by itself once the site is back. If Render has **Auto-Deploy** turned on, every update pushed to GitHub causes one of these short restarts, so you may want to push updates at quiet times.
+
 | Setting | What it does |
 | --- | --- |
 | `EDIT_PASSWORD` | The editor password. Type it on the front page to change things. It also works as the code for making your own editor sign in. Changing it signs out anyone who came in with the old one. |
