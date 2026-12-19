@@ -232,7 +232,7 @@ filesRouter.get('/files/avatar/:name', requireView, (req, res) => {
   const owner = /^p\d+-[a-f0-9]{12}\.webp$/.test(name) && db.prepare('SELECT living FROM people WHERE avatar_file = ?').get(name);
   // Living people's photos are for signed in family only.
   if (!owner || (owner.living && !req.isFamily)) throw httpError(404, 'Not found.');
-  res.setHeader('Cache-Control', `${owner.living ? 'private' : 'public'}, max-age=31536000, immutable`);
+  res.setHeader('Cache-Control', `${owner.living || req.role ? 'private' : 'public'}, max-age=31536000, immutable`);
   res.type('image/webp');
   res.sendFile(path.join(AVATAR_DIR, name));
 });
@@ -251,7 +251,7 @@ filesRouter.get('/files/:id/:variant', requireView, (req, res) => {
     throw httpError(404, 'Not found.');
   }
   if (!fs.existsSync(file)) throw httpError(404, 'That file is missing.');
-  res.setHeader('Cache-Control', d.is_private ? 'private, max-age=3600' : 'public, max-age=86400');
+  res.setHeader('Cache-Control', d.is_private || req.role ? 'private, max-age=3600' : 'public, max-age=86400');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   // SVG and HTML-ish files could run scripts, so those always download instead of opening.
   const risky = /svg|html|xml|javascript/i.test(type);

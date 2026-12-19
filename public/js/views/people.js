@@ -1,4 +1,4 @@
-import { isFamily, needsPlacing } from '../app.js';
+import { isFamily, needsPlacing, canChange } from '../app.js';
 import { html, setHTML, $, $$, getPeopleList, plural, personRow, icon } from '../ui.js';
 import { editPersonModal } from '../forms.js';
 import { canPickViewer, pickedViewer, setViewer, whoAreYouModal } from '../viewer.js';
@@ -20,7 +20,7 @@ export async function render(app) {
     <div class="page narrow">
       <div class="page-head">
         <h1>People <span class="count">${people.length}</span></h1>
-        ${isFamily() ? html`<button class="btn btn-small" id="add-person">${icon('plus')} Add</button>` : ''}
+        ${canChange() ? html`<button class="btn btn-small" id="add-person">${icon('plus')} Add</button>` : ''}
         <p class="page-sub">Everyone in the family, sorted by last name. Tap anyone to see their story.</p>
       </div>
       ${needsPlacing() ? html`<a class="notice notice-who place-nudge" href="#/place">${icon('userPlus')}

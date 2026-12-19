@@ -20,7 +20,31 @@ function makeClientId() {
 }
 export const clientId = makeClientId();
 
+// The page starts asking for the first bits of family data before the app's
+// scripts have even arrived (see server/shell.js). Use those answers once, if
+// they're fresh.
+function earlyAnswer(method, url) {
+  const early = window.__early;
+  if (method !== 'GET' || !early?.[url] || Date.now() - early.at > 15000) return null;
+  const answer = early[url];
+  delete early[url];
+  return answer.catch(() => null);
+}
+
 async function request(method, url, body) {
+  // Signing in or changing anything means those early answers may be out of date.
+  if (method !== 'GET') window.__early = null;
+  const early = await earlyAnswer(method, url);
+  if (early) {
+    let data = null;
+    try {
+      data = early.text ? JSON.parse(early.text) : null;
+    } catch {
+      data = { error: early.text };
+    }
+    if (!early.ok) throw new ApiError(data?.error || `Something went wrong (${early.status}).`, early.status, data);
+    return data;
+  }
   const opts = { method, headers: { 'X-Client': clientId }, credentials: 'same-origin' };
   // Who a visitor said they are ("Who are you?"), so labels read "your mother".
   // The server ignores it for family accounts.

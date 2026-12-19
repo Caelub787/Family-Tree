@@ -1,10 +1,11 @@
 import path from 'node:path';
 import express from 'express';
 import cookieParser from 'cookie-parser';
+import compression from 'compression';
 import multer from 'multer';
 import { PORT, ROOT_DIR, SESSION_SECRET, IS_PROD, EDIT_PASSWORD, AI_ENABLED, DATA_DIR } from './config.js';
 import { getSetting } from './db.js';
-import { attachRole, login, logout, join } from './auth.js';
+import { attachRole, login, logout, join, chooseAsPerson } from './auth.js';
 import accountRoutes from './routes/account.js';
 import peopleRoutes from './routes/people.js';
 import documentRoutes, { filesRouter } from './routes/documents.js';
@@ -16,6 +17,7 @@ import historyRoutes from './routes/history.js';
 import { historyMiddleware, emptyOldTrash } from './services/history.js';
 import { warmUp as warmUpPlaces } from './services/places.js';
 import { fillMemoryGaps } from './services/memory.js';
+import { sendIndex, sendServiceWorker } from './shell.js';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -29,6 +31,13 @@ app.use((_req, res, next) => {
 });
 
 app.get('/healthz', (_req, res) => res.send('ok'));
+
+// Squeeze text files (scripts, styles, data) before sending them. It makes the
+// first visit on a phone several times faster. Live updates are left alone,
+// since squeezing would hold their messages back.
+app.use(compression({
+  filter: (req, res) => !req.path.startsWith('/api/live') && compression.filter(req, res),
+}));
 
 app.use(express.json({ limit: '2mb' }));
 app.use(cookieParser(SESSION_SECRET));
@@ -61,6 +70,7 @@ app.use('/api', historyMiddleware);
 app.post('/api/login', login);
 app.post('/api/logout', logout);
 app.post('/api/join', join);
+app.post('/api/me/as', chooseAsPerson);
 app.use('/api', accountRoutes);
 app.use('/api', adminRoutes);
 app.use('/api', peopleRoutes);
@@ -111,9 +121,17 @@ app.use('/vendor/d3', express.static(path.join(nm, 'd3', 'dist'), { maxAge: '7d'
 app.use('/vendor/family-chart', express.static(path.join(nm, 'family-chart', 'dist'), { maxAge: '7d' }));
 app.use('/vendor/fonts', express.static(path.join(nm, '@fontsource-variable', 'fraunces', 'files'), { maxAge: '30d' }));
 
-// No long caching for our own files, so phones always get the newest version right after a deploy.
-app.use(express.static(path.join(ROOT_DIR, 'public'), { maxAge: 0 }));
-app.get('/{*splat}', (_req, res) => res.sendFile(path.join(ROOT_DIR, 'public', 'index.html')));
+// The page itself and the service worker are filled in by shell.js.
+// Invite links look like /join/maple-river-42 (no # or ?, which some texting
+// apps cut off). The page reads the code from the address.
+app.get(['/', '/index.html'], (req, res) => sendIndex(req, res));
+app.get('/sw.js', sendServiceWorker);
+app.get('/join/:code', (req, res) => sendIndex(req, res, { invite: true }));
+
+// No long caching for our own files, so phones always get the newest version
+// right after a deploy. (The installed app keeps its own copy; see sw.js.)
+app.use(express.static(path.join(ROOT_DIR, 'public'), { maxAge: 0, index: false }));
+app.get('/{*splat}', (req, res) => sendIndex(req, res));
 
 // Friendly error messages for the web page.
 app.use((err, req, res, _next) => {

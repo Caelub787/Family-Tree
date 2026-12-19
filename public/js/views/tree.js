@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { state, isEditor, isFamily, canUseAI, me, needsPlacing } from '../app.js';
+import { state, isEditor, isFamily, canUseAI, me, needsPlacing, canChange } from '../app.js';
 import {
   html, esc, setHTML, $, $$, personPicker, avatar, docCard, showError, renderRichText, icon, tint, isPhone, cap,
 } from '../ui.js';
@@ -9,7 +9,7 @@ import { createFamilyGraph } from '../familygraph.js';
 import { planLanes, drawLines, lineFocus } from '../treelines.js';
 import { afterLeaving } from '../motion.js';
 import {
-  canPickViewer, pickedViewer, setViewer, whoAreYouModal, chooseViewer, clearViewer, viewerNudgeHidden, hideViewerNudge,
+  canPickViewer, canPickSelf, pickedViewer, setViewer, whoAreYouModal, chooseViewer, clearViewer, viewerNudgeHidden, hideViewerNudge,
 } from '../viewer.js';
 
 let chart = null;
@@ -86,11 +86,14 @@ function chartRefs(tree) {
 }
 
 // Where every line is at step t (0 to 1) of the cards sliding into place.
+// t can also be a function giving each card its own step (the first drawing,
+// where the cards come in one generation after another).
 function linesAt(t) {
   const { refs, start } = lines;
   const pos = (n) => {
     const s = start.get(n) || n;
-    return { x: s.x + (n.x - s.x) * t, y: s.y + (n.y - s.y) * t };
+    const k = typeof t === 'function' ? t(n) : t;
+    return { x: s.x + (n.x - s.x) * k, y: s.y + (n.y - s.y) * k };
   };
   const families = refs.families.map((f, i) => {
     const o = pos(f.from);
@@ -126,29 +129,30 @@ function paintLines(t = 1, opts = {}) {
   drawLines(lineLayer(), linesAt(t), { highlight: lines.hover ?? lines.main, cardH: lines.cardH, ...opts });
 }
 
-// When the first drawing of the tree is done: the cards come in one generation after another.
-function introTime(tree, time) {
+// On the first drawing the cards come in one generation after another. This
+// is when each card starts moving (the same sum the tree library uses), so the
+// lines can grow out right along with them.
+function introDelay(tree, up, d, time) {
   const level = time * 0.4;
-  const up = Math.max(0, ...tree.data.map((d) => (d.is_ancestry ? d.depth : 0)));
-  let most = 0;
-  for (const d of tree.data) {
-    let delay = d.depth * level;
-    if ((d.depth !== 0 || d.spouse) && !d.is_ancestry) delay += up * level + (d.spouse ? level : 0) + d.depth * level;
-    most = Math.max(most, delay);
-  }
-  return most + time * 0.6;
+  let delay = d.depth * level;
+  if ((d.depth !== 0 || d.spouse) && !d.is_ancestry) delay += up * level + (d.spouse ? level : 0) + d.depth * level;
+  return delay;
 }
 
 const TRANSITION = 600;
+// The first time the tree opens it plays the welcome; coming back to it is quicker.
+const INTRO_FIRST = 450;
+const INTRO_AGAIN = 250;
+let introPlayed = false;
 
-function drawChartLines({ initial = false } = {}) {
+function drawChartLines({ initial = false, transition_time: time = TRANSITION } = {}) {
   if (!chart) return;
   const tree = chart.store.getTree();
   if (!tree?.data?.length) return;
   lines.refs = chartRefs(tree);
   lines.main = tree.data.find((d) => d.data.main)?.data.id ?? null;
-  lines.start = new Map(tree.data.map((n) => [n, lines.prev.get(n.tid)
-    || (Number.isFinite(n._x) ? { x: n._x, y: n._y } : { x: n.x, y: n.y })]));
+  const from = (n) => (Number.isFinite(n._x) ? { x: n._x, y: n._y } : { x: n.x, y: n.y });
+  lines.start = new Map(tree.data.map((n) => [n, (!initial && lines.prev.get(n.tid)) || from(n)]));
   lines.prev = new Map(tree.data.map((n) => [n.tid, { x: n.x, y: n.y }]));
   const box = $('#FamilyChart');
   lines.cardH = Math.max(72, ...[...(box?.querySelectorAll('.card-inner') || [])].slice(0, 200).map((c) => c.offsetHeight));
@@ -159,28 +163,32 @@ function drawChartLines({ initial = false } = {}) {
   lines.timer?.stop();
   lines.timer = null;
   const layer = lineLayer();
-  if (initial) {
-    paintLines(1);
-    layer.style.transition = 'none';
-    layer.style.opacity = '0';
-    const wait = introTime(tree, TRANSITION);
-    requestAnimationFrame(() => {
-      layer.style.transition = `opacity 0.35s ease-out ${wait}ms`;
-      layer.style.opacity = '1';
-    });
-    return;
-  }
+  const ease = window.d3.easeCubic;
+  let total = time;
+  let step = (elapsed) => ease(Math.min(1, elapsed / time));
   layer.style.transition = 'none';
   layer.style.opacity = '1';
-  const ease = window.d3.easeCubic;
+  if (initial) {
+    // Each card has its own start, so each line follows its own cards.
+    const up = Math.max(0, ...tree.data.map((d) => (d.is_ancestry ? d.depth : 0)));
+    const delays = new Map(tree.data.map((n) => [n, introDelay(tree, up, n, time)]));
+    total = Math.max(0, ...delays.values()) + time;
+    step = (elapsed) => (n) => ease(Math.min(1, Math.max(0, (elapsed - delays.get(n)) / time)));
+    // A quick fade so nothing shows before the first cards do.
+    layer.style.opacity = '0';
+    requestAnimationFrame(() => {
+      layer.style.transition = `opacity ${Math.round(time * 0.8)}ms ease-out`;
+      layer.style.opacity = '1';
+    });
+  }
   const timer = window.d3.timer((elapsed) => {
-    const t = Math.min(1, elapsed / TRANSITION);
+    const done = elapsed >= total;
     try {
       // The teal lines wait for the cards to stop, then draw themselves in.
-      paintLines(ease(t), t < 1 ? { lit: false } : { animate: true });
+      paintLines(done ? 1 : step(elapsed), done ? { animate: true } : { lit: false });
     } finally {
-      if (t >= 1 || lines.timer !== timer) timer.stop();
-      if (t >= 1 && lines.timer === timer) lines.timer = null;
+      if (done || lines.timer !== timer) timer.stop();
+      if (done && lines.timer === timer) lines.timer = null;
     }
   });
   lines.timer = timer;
@@ -279,7 +287,7 @@ export async function render(app, { query }) {
         </div>
         <div class="card">
           <h2>The family tree is empty</h2>
-          ${isFamily()
+          ${canChange()
             ? html`<p>Start with one person, like Nana, or with yourself. Then add parents, children and partners from their card.
                 ${isEditor() ? html`If someone already has a tree on Ancestry or FamilySearch, you can bring it in from <a href="#/settings">Settings</a> as a GEDCOM file.` : ''}</p>
                 <div class="stack">
@@ -346,7 +354,8 @@ export async function render(app, { query }) {
       .setCardInnerHtmlCreator(cardHtml)
       .setOnCardClick((_e, d) => selectPerson(d.data.id, { recenter: true }));
     chart.updateMainId(mainId);
-    updateTree({ initial: true });
+    updateTree({ initial: true, transition_time: introPlayed ? INTRO_AGAIN : INTRO_FIRST });
+    introPlayed = true;
     // With a mouse, the lines of whoever you point at turn teal.
     const canvas = $('#FamilyChart');
     canvas.addEventListener('pointerover', (e) => {
@@ -589,10 +598,10 @@ async function showPanel(id, { quiet = false } = {}) {
     <div class="panel-actions">
       <a class="btn btn-primary btn-small" href="#/person/${p.id}">Open their page</a>
       ${detail.can_edit ? html`<button class="btn btn-small" data-act="edit">${icon('edit')} Edit</button>` : ''}
-      ${isFamily() ? html`<button class="btn btn-small" data-act="relative">${icon('plus')} Add relative</button>` : ''}
+      ${canChange() ? html`<button class="btn btn-small" data-act="relative">${icon('plus')} Add relative</button>` : ''}
       ${canUseAI() && !p.living ? html`<a class="btn btn-small" href="#/person/${p.id}?research=1">${icon('globe')} Find records</a>` : ''}
     </div>
-    ${canPickViewer() ? (detail.is_me
+    ${canPickSelf() ? (detail.is_me
       ? html`<button type="button" class="link-btn viewer-link" data-act="not-me">Not you? Change who you are</button>`
       : html`<button type="button" class="link-btn viewer-link" data-act="is-me">${icon('user')} This is me</button>`) : ''}
     ${rel('Parents', detail.parents)}
@@ -604,7 +613,7 @@ async function showPanel(id, { quiet = false } = {}) {
         ${docs.length > 6 ? html`<a class="small" href="#/person/${p.id}">See all</a>` : ''}</div>
       ${docs.length
         ? html`<div class="doc-grid doc-grid-small">${docs.slice(0, 6).map((d) => docCard(d, { showPeople: false }))}</div>`
-        : html`<p class="muted small">Nothing linked yet.${isFamily() ? html` <a href="#/upload?person=${p.id}">Add some</a>` : ''}</p>`}
+        : html`<p class="muted small">Nothing linked yet.${canChange() ? html` <a href="#/upload?person=${p.id}">Add some</a>` : ''}</p>`}
       ${savedLeads.length ? html`<p class="muted small">${savedLeads.length} possible ${savedLeads.length === 1 ? 'record' : 'records'} found online. <a href="#/person/${p.id}#leads">See them</a></p>` : ''}
     </div>
   `);

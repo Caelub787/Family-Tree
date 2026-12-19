@@ -47,6 +47,21 @@ export function startInstallWatch() {
   });
   // The service worker is what lets it install, and open when the internet is down.
   if ('serviceWorker' in navigator) {
+    // When a new version of the site is ready, switch to it: right away if
+    // you're not in the middle of something, otherwise on your next tap to
+    // another page.
+    const hadOne = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadOne || window.__reloading) return;
+      const active = document.activeElement;
+      const busy = document.querySelector('.modal-backdrop') || document.body.classList.contains('typing')
+        || (active && active.matches?.('input, textarea, select, [contenteditable="true"]'));
+      if (busy) window.__updateReady = true;
+      else {
+        window.__reloading = true;
+        location.reload();
+      }
+    });
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
   document.addEventListener('click', (e) => {

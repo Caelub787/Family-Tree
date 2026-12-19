@@ -14,6 +14,7 @@ import * as placeView from './views/place.js';
 import * as sortView from './views/sort.js';
 import * as importView from './views/import.js';
 import * as historyView from './views/history.js';
+import * as whoamiView from './views/whoami.js';
 import { liveSettingsChanged } from './live.js';
 import { installDatePickers } from './datefield.js';
 import { installPlacePickers } from './placefield.js';
@@ -39,12 +40,16 @@ export async function loadSettings() {
 export const me = () => state.settings?.user || null;
 export const isEditor = () => !!state.settings?.is_editor;
 export const isFamily = () => !!state.settings?.is_family;
+// Can add and change things (editors and family accounts). The family code is for looking only.
+export const canChange = () => !!state.settings?.can_change;
+export const helpContact = () => state.settings?.help || null;
 export const aiReady = () => !!state.settings?.ai_enabled;
 export const canUseAI = () => !!state.settings?.ai_can_use;
 export const canChat = () => aiReady() && (canUseAI() || !!state.settings?.visitors_can_chat);
 export const needsPlacing = () => !!me() && !me().person_id;
 
-// need: 'family' (any signed in family account or editor), 'editor', 'account' (a personal account)
+// need: 'family' (anyone signed in as family), 'change' (can add and change things),
+// 'editor', 'account' (a personal account)
 // live: false means the page does not redraw itself when someone else changes
 // something, because you are in the middle of a step by step task there.
 const routes = [
@@ -53,13 +58,14 @@ const routes = [
   { path: /^\/person\/(\d+)$/, view: personView, nav: 'people', fab: true },
   { path: /^\/documents$/, view: documentsView, nav: 'documents', fab: true },
   { path: /^\/document\/(\d+)$/, view: documentView, nav: 'documents' },
-  { path: /^\/upload$/, view: uploadView, nav: 'documents', need: 'family', live: false },
+  { path: /^\/upload$/, view: uploadView, nav: 'documents', need: 'change', live: false },
   { path: /^\/assistant$/, view: assistantView, nav: 'assistant', live: false },
   { path: /^\/settings$/, view: settingsView, nav: 'me', need: 'editor' },
-  { path: /^\/(login|join)$/, view: loginView, nav: 'me', open: true, live: false },
+  { path: /^\/(login|join|signup)$/, view: loginView, nav: 'me', open: true, live: false },
+  { path: /^\/whoami$/, view: whoamiView, nav: 'me', need: 'family', live: false },
   { path: /^\/me$/, view: meView, nav: 'me', need: 'family' },
   { path: /^\/place$/, view: placeView, nav: 'me', need: 'account', live: false },
-  { path: /^\/sort$/, view: sortView, nav: 'documents', need: 'family', live: false },
+  { path: /^\/sort$/, view: sortView, nav: 'documents', need: 'change', live: false },
   { path: /^\/import$/, view: importView, nav: 'people', need: 'editor', live: false },
   { path: /^\/history$/, view: historyView, nav: 'me', need: 'editor' },
 ];
@@ -127,9 +133,9 @@ function drawNav() {
 
   setHTML($('#topnav'), s.can_view ? links.map(([key, href, label, ic]) => html`<a href="${href}" data-nav="${key}">${icon(ic)}${label}</a>`) : '');
 
-  const name = user?.display_name || (s.role === 'editor' ? 'Editor' : '');
+  const name = user?.display_name || s.as_person?.name || (s.role === 'editor' ? 'Editor' : 'Family');
   setHTML($('#top-actions'), html`
-    ${isFamily() ? html`<button class="btn btn-clay btn-small top-add" id="top-add">${icon('plus')} Add</button>` : ''}
+    ${canChange() ? html`<button class="btn btn-clay btn-small top-add" id="top-add">${icon('plus')} Add</button>` : ''}
     ${isFamily()
       ? html`<a class="account-btn" href="#/me" data-nav="me">${avatar({ display_name: name }, 'xs')}<span class="name">${name}</span></a>`
       : s.can_view ? html`<a class="btn btn-small account-btn" href="#/login">Sign in</a>` : ''}`);
@@ -204,6 +210,7 @@ function allowed(found) {
   if (found.open) return true;
   if (!s.can_view) return false;
   if (found.need === 'family') return isFamily();
+  if (found.need === 'change') return canChange();
   if (found.need === 'editor') return isEditor();
   if (found.need === 'account') return !!me();
   return true;
@@ -236,6 +243,16 @@ export async function route() {
   cleanup = null;
 
   if (found && !allowed(found)) {
+    if ((found.need === 'change' || found.need === 'account') && isFamily() && !canChange()) {
+      const help = helpContact();
+      setHTML(app, html`<div class="page narrow"><div class="empty-hero">
+        <img src="/img/icon.svg" alt="">
+        <h1>Just for looking</h1>
+        <p class="muted">The family code lets you see everything, but only editors can add or change things.
+          ${help ? html`If you have something to add, text ${help.name || 'us'} at ${help.phone}.` : 'If you have something to add, ask whoever sent you the link.'}</p>
+        <a class="btn btn-primary" href="#/">Back to the tree</a></div></div>`);
+      return;
+    }
     if (found.need === 'editor' && isFamily()) {
       setHTML(app, html`<div class="page narrow"><h1>Editors only</h1>
         <p class="muted">Only family editors can open this page. Ask whoever runs the site if you need to change something here.</p>
@@ -246,7 +263,7 @@ export async function route() {
       setHTML(app, html`<div class="page narrow"><h1>Make your own account first</h1>
         <p class="muted">You are signed in with the shared editor password. To put yourself on the tree, make a personal account.
           Use the editor password as the family code and you will still be an editor.</p>
-        <a class="btn btn-primary" href="#/join">Make my account</a></div>`);
+        <a class="btn btn-primary" href="#/signup">Make my account</a></div>`);
       return;
     }
     sessionStorage.setItem('after-login', location.hash || '#/');
@@ -255,7 +272,7 @@ export async function route() {
   }
 
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === found?.nav));
-  drawFab(found?.fab && isFamily());
+  drawFab(found?.fab && canChange());
   if (!found) {
     setHTML(app, html`<div class="page"><h1>Page not found</h1><p><a href="#/">Go to the family tree</a></p></div>`);
     return;
@@ -331,11 +348,24 @@ function watchKeyboard() {
   update();
 }
 
+// Invite links look like /join/maple-river-42. Turn that into the app's own
+// address, so the code box gets filled in.
+const invite = location.pathname.match(/^\/join\/([^/?#]+)\/?$/);
+if (invite) history.replaceState(null, '', `/#/join?code=${invite[1]}`);
+
 installDatePickers();
 installPlacePickers();
 startInstallWatch();
 watchKeyboard();
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => {
+  // A new version came in while you were busy: pick it up now.
+  if (window.__updateReady && !window.__reloading) {
+    window.__reloading = true;
+    location.reload();
+    return;
+  }
+  route();
+});
 window.addEventListener('online', () => {
   if (!state.settings) route();
 });

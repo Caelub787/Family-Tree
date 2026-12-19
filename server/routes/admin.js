@@ -4,7 +4,10 @@ import { Router } from 'express';
 import yazl from 'yazl';
 import { db, getSetting, setSetting } from '../db.js';
 import { DATA_DIR, UPLOAD_DIR, AVATAR_DIR, AI_ENABLED } from '../config.js';
-import { requireView, requireEditor, editingConfigured, sitePasswordOn, publicUser, joinCode } from '../auth.js';
+import {
+  requireView, requireEditor, editingConfigured, sitePasswordOn, publicUser, joinCode, familyOnly, asPersonRow,
+} from '../auth.js';
+import { displayName } from '../services/people.js';
 import { canUseAI, aiForMembers } from '../services/permissions.js';
 import { MODEL_CHOICES, modelFor, monthlyBudget } from '../services/usage.js';
 import { httpError } from '../services/people.js';
@@ -12,6 +15,14 @@ import { exportGedcom } from '../services/gedcom.js';
 import { VISITORS_CAN_CHAT } from '../services/ai.js';
 
 const router = Router();
+
+// Who to text when someone forgets a password. Editors fill it in under Settings.
+function helpContact() {
+  const phone = getSetting('help_phone', '');
+  return phone ? { name: getSetting('help_name', ''), phone } : null;
+}
+
+const cleanPhone = (v) => String(v || '').replace(/[^\d+().\s-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30);
 
 // Public: what the page needs to draw itself, even before signing in.
 router.get('/settings', (req, res) => {
@@ -25,6 +36,10 @@ router.get('/settings', (req, res) => {
     editing_configured: editingConfigured(),
     site_password_on: sitePasswordOn(),
     joining_on: !!joinCode(),
+    family_only: familyOnly(),
+    can_change: !!req.canChange,
+    as_person: asPersonRow(req) ? { id: req.asPerson, name: displayName(asPersonRow(req)) } : null,
+    help: helpContact(),
     ai_enabled: AI_ENABLED,
     ai_can_use: canUseAI(req),
     visitors_can_chat: VISITORS_CAN_CHAT,
@@ -55,6 +70,13 @@ router.put('/settings', requireEditor, (req, res) => {
     const id = Number(req.body.root_person_id);
     if (!db.prepare('SELECT 1 FROM people WHERE id = ?').get(id)) throw httpError(400, 'That person was not found.');
     setSetting('root_person_id', id);
+  }
+  if ('family_only' in req.body) setSetting('family_only', req.body.family_only ? '1' : '0');
+  if ('help_name' in req.body) setSetting('help_name', String(req.body.help_name || '').trim().slice(0, 60));
+  if ('help_phone' in req.body) {
+    const phone = cleanPhone(req.body.help_phone);
+    if (phone && phone.replace(/\D/g, '').length < 7) throw httpError(400, 'That phone number looks too short.');
+    setSetting('help_phone', phone);
   }
   if ('ai_for_members' in req.body) setSetting('ai_for_members', req.body.ai_for_members ? '1' : '0');
   if ('ai_monthly_budget' in req.body) {

@@ -29,7 +29,9 @@ export async function render(app) {
   const memory = ai.memory || { papers: 0, reused: 0, saved: 0 };
   const budget = Number(usage.budget || 0);
   const pct = budget ? Math.min(100, Math.round((usage.spent_this_month / budget) * 100)) : 0;
-  const joinLink = accounts.join_code ? `${location.origin}/#/join?code=${encodeURIComponent(accounts.join_code)}` : '';
+  // A plain link with no # or ?, so texting apps keep all of it.
+  const joinLink = accounts.join_code ? `${location.origin}/join/${encodeURIComponent(accounts.join_code)}` : '';
+  const help = s.help || {};
   const choices = s.model_choices || [];
   const noteFor = (id) => choices.find((m) => m.id === id)?.note || '';
   const modelSelect = (name, current) => html`<select name="${name}" data-model-select>
@@ -41,20 +43,38 @@ export async function render(app) {
       <div class="page-head"><h1>Settings</h1></div>
 
       <section class="card">
-        <h2>Family accounts</h2>
-        <p class="muted small">Family make their own account with a family code. Then they can add papers, put themselves on the tree, and add their side of the family.
-          They can change people and papers they added. Editors can change everything.</p>
+        <h2>Getting in</h2>
+        <p class="muted small">The site opens on a "Family only" page with one box. The <strong>family code</strong> lets someone look at everything, but not change anything.
+          The <strong>EDIT_PASSWORD</strong> from Render lets them change things too. Either way, they pick who they are on the tree right after.</p>
+        <h3>Family code</h3>
         ${accounts.join_code ? html`
           <div class="code-box"><strong>${accounts.join_code}</strong>
-            <button class="btn btn-small" id="copy-link">${icon('link')} Copy invite link</button></div>
-          <p class="small muted">Send the link to family in a text or email. It fills in the code for them.</p>
+            <button class="btn btn-small" id="copy-link">${icon('link')} Share invite link</button></div>
+          <p class="small muted">The link fills in the code and lets them right in. Send it in a text or email.</p>
           <div class="action-row">
-            <button class="btn btn-small" id="new-code">${icon('refresh')} Make a new code</button>
-            <button class="btn btn-small btn-danger-ghost" id="code-off">Turn off joining</button>
+            <button class="btn btn-small" id="new-code">${icon('edit')} Change the code</button>
+            <button class="btn btn-small btn-danger-ghost" id="code-off">Turn it off</button>
           </div>`
-          : html`<p><strong>Joining is turned off.</strong> Make a family code to let people join.</p>
+          : html`<p><strong>There's no family code right now,</strong> so only people with the editor password or their own sign in can get in.</p>
             <button class="btn btn-clay" id="new-code">Make a family code</button>`}
-        <h3 style="margin-top:20px">Accounts <span class="count">${accounts.users.length}</span></h3>
+
+        <h3 style="margin-top:20px">Who to text for help</h3>
+        <p class="muted small">Shown when someone taps "Forgot the code?", with a button that starts a text to you. Anyone who opens the site can see it there.</p>
+        <form class="form" id="help-form">
+          <div class="form-row">
+            <label>Your name<input name="help_name" value="${help.name || ''}" placeholder="Like Caleb or Nana" autocomplete="name"></label>
+            <label>Phone number<input name="help_phone" type="tel" value="${help.phone || ''}" placeholder="(555) 123 4567" autocomplete="tel" inputmode="tel"></label>
+          </div>
+          <button class="btn btn-small btn-primary">Save</button>
+        </form>
+
+        <label class="check" style="margin-top:18px">
+          <input type="checkbox" id="family-only" ${s.family_only ? 'checked' : ''}>
+          <span><strong>Family only</strong><span class="hint">Strangers only see the page asking for the code. Turn off to let anyone with the link look around (living people's details still stay hidden).</span></span>
+        </label>
+
+        <h3 style="margin-top:20px">Own sign ins <span class="count">${accounts.users.length}</span></h3>
+        <p class="muted small">Some family made their own name and password. They can add papers, put themselves on the tree, and change what they added.</p>
         ${accounts.users.length ? html`<div class="list">${accounts.users.map((u) => html`
           <button type="button" class="row user-row" data-user="${u.id}">
             ${avatar({ display_name: u.display_name }, 'sm')}
@@ -138,12 +158,13 @@ export async function render(app) {
       <section class="card">
         <h2>Who can see what</h2>
         <ul class="plain-list small">
-          <li>${s.site_password_on
-            ? html`The site is private. Visitors need the <strong>SITE_PASSWORD</strong> or a family account to look at anything.`
-            : html`Anyone with the link can look at the tree and papers. To make the whole site private, add a <strong>SITE_PASSWORD</strong> in Render.`}</li>
+          <li>${s.family_only || s.site_password_on
+            ? html`The site is family only. Strangers just see the page asking for the code.`
+            : html`Anyone with the link can look at the tree and papers. Turn on "Family only" above to keep strangers out.`}</li>
+          <li>The family code lets people look at everything, but only editors and people with their own sign in can add or change things.</li>
           <li>People marked "Still living" only show their name to visitors. Family who are signed in see everything.</li>
           <li>Papers marked "Private" only show to signed in family.</li>
-          <li>The <strong>EDIT_PASSWORD</strong> in Render still works as a shared editor login, and as a family code that makes an editor account.</li>
+          <li>The <strong>EDIT_PASSWORD</strong> in Render is the editor password. It also works as a code for making your own editor sign in.</li>
         </ul>
       </section>
     </div>`);
@@ -200,7 +221,7 @@ export async function render(app) {
     copy.onclick = async () => {
       try {
         if (navigator.share && window.matchMedia('(hover: none)').matches) {
-          await navigator.share({ title: s.site_title, text: `Join our family archive. The family code is ${accounts.join_code}`, url: joinLink });
+          await navigator.share({ title: s.site_title, text: `Here's our family tree site. Tap the link to come in. (The family code is ${accounts.join_code} if it asks.)`, url: joinLink });
           return;
         }
         await navigator.clipboard.writeText(joinLink);
@@ -210,19 +231,36 @@ export async function render(app) {
       }
     };
   }
-  $('#new-code').onclick = async () => {
-    if (accounts.join_code && !(await confirmDialog('Make a new code? The old one will stop working, but everyone who already joined stays signed up.', { okText: 'Make a new code' }))) return;
+  $('#new-code').onclick = () => changeCode(accounts.join_code, reload);
+  $('#help-form').onsubmit = async (e) => {
+    e.preventDefault();
     try {
-      await api.post('/api/users/join-code');
-      reload();
+      await api.put('/api/settings', formData(e.target));
+      await loadSettings();
+      toast('Saved.', 'success');
     } catch (err) {
+      showError(err);
+    }
+  };
+  $('#family-only').onchange = async (e) => {
+    const on = e.target.checked;
+    if (!on && !(await confirmDialog("Let anyone with the link look around? They still won't see living people's details or private papers.", { okText: 'Yes, open it up' }))) {
+      e.target.checked = true;
+      return;
+    }
+    try {
+      await api.put('/api/settings', { family_only: on });
+      await loadSettings();
+      toast(on ? 'Family only is on.' : 'Anyone with the link can look around now.', 'success');
+    } catch (err) {
+      e.target.checked = !on;
       showError(err);
     }
   };
   const off = $('#code-off');
   if (off) {
     off.onclick = async () => {
-      if (!(await confirmDialog('Turn off joining? Nobody new can sign up until you make a new code. People who already joined can still sign in.', { okText: 'Turn it off' }))) return;
+      if (!(await confirmDialog('Turn off the family code? People who came in with it will need the editor password or their own sign in. People with their own sign in are fine.', { okText: 'Turn it off' }))) return;
       try {
         await api.post('/api/users/join-code', { action: 'off' });
         reload();
@@ -234,6 +272,37 @@ export async function render(app) {
   $$('[data-user]').forEach((b) => {
     b.onclick = () => manageUser(accounts.users.find((u) => u.id === Number(b.dataset.user)), reload);
   });
+}
+
+// Make up a new family code, or type your own.
+function changeCode(current, reload) {
+  const { close } = openModal({
+    title: current ? 'Change the family code' : 'Make a family code',
+    body: html`
+      ${current ? html`<p class="small muted">Everyone who came in with the old code will need the new one next time.</p>` : ''}
+      <form class="form" id="code-form">
+        <label>Type your own<input name="code" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Like reedfamily1950">
+          <span class="hint">At least 6 letters or numbers. Capitals and spaces don't matter when people type it.</span></label>
+        <button class="btn btn-primary btn-block">Use this code</button>
+      </form>
+      <div class="or-line small muted">or</div>
+      <button class="btn btn-block" id="make-code">${icon('refresh')} Make one up for me</button>`,
+  });
+  const save = async (body) => {
+    try {
+      await api.post('/api/users/join-code', body);
+      close();
+      toast('The family code is changed.', 'success');
+      reload();
+    } catch (err) {
+      showError(err);
+    }
+  };
+  $('#code-form').onsubmit = (e) => {
+    e.preventDefault();
+    save({ action: 'set', code: formData(e.target).code });
+  };
+  $('#make-code').onclick = () => save({ action: 'new' });
 }
 
 function manageUser(u, reload) {

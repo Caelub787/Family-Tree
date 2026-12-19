@@ -3,15 +3,23 @@
 // they're related to you, like "your grandmother". It's saved on this device
 // only, and it only changes the labels, never what anyone can see or do.
 // Family accounts don't need this: their account already knows who they are.
-import { state, me, route } from './app.js';
-import { html, $, openModal, personPicker, toast, invalidatePeople, getPeopleList } from './ui.js';
+import { api } from './api.js';
+import { state, me, route, go, loadSettings } from './app.js';
+import { html, $, openModal, personPicker, toast, invalidatePeople, getPeopleList, showError } from './ui.js';
 
 // api.js reads the same key and sends it as the X-Viewer header.
 export const VIEWER_KEY = 'viewer-person';
 const HIDE_KEY = 'viewer-banner-hidden';
 
-export const canPickViewer = () => !me() && !!state.settings?.can_view;
+// People who came in with a code pick who they are on the "Who are you?" page
+// instead (it's kept with their sign in), so this is only for visitors.
+export const canPickViewer = () => !me() && !!state.settings?.can_view && !state.settings?.is_family;
 export const pickedViewer = () => (canPickViewer() ? Number(localStorage.getItem(VIEWER_KEY)) || null : null);
+// Came in with the family code or the editor password (no own account). Who
+// they are is kept with their sign in, not on this device.
+const codeSession = () => !me() && !!state.settings?.is_family;
+// Whether "This is me" shows on a person: visitors and code sessions.
+export const canPickSelf = () => codeSession() || canPickViewer();
 
 export function setViewer(id) {
   if (id) localStorage.setItem(VIEWER_KEY, String(id));
@@ -24,6 +32,20 @@ export const viewerNudgeHidden = () => localStorage.getItem(HIDE_KEY) === '1';
 export const hideViewerNudge = () => localStorage.setItem(HIDE_KEY, '1');
 
 export async function chooseViewer(id) {
+  if (codeSession()) {
+    try {
+      await api.post('/api/me/as', { person_id: Number(id) });
+    } catch (err) {
+      showError(err);
+      return;
+    }
+    invalidatePeople();
+    await loadSettings().catch(() => {});
+    const first = (state.settings?.as_person?.name || '').split(' ')[0];
+    toast(first ? `Got it, you're ${first}. Labels now go from you.` : 'Got it.', 'success');
+    route();
+    return;
+  }
   setViewer(id);
   const person = (await getPeopleList(true).catch(() => [])).find((p) => p.id === Number(id));
   toast(`Now everyone shows how they're related to ${person ? person.display_name : 'you'}.`, 'success');
@@ -31,6 +53,10 @@ export async function chooseViewer(id) {
 }
 
 export function clearViewer() {
+  if (codeSession()) {
+    go('#/whoami');
+    return;
+  }
   setViewer(null);
   toast('Okay, labels are off. Pick yourself again any time.', 'success');
   route();
@@ -44,7 +70,7 @@ export function whoAreYouModal() {
         <button type="button" class="link-btn" data-stop>Stop showing labels</button></div>` : ''}
       <div id="viewer-picker"></div>
       <p class="muted small" style="margin-top:12px">This is only saved on this phone or computer. Anyone can change it.
-        ${!me() ? html`Not on the tree yet? <a href="#/join" data-close-link>Join the family</a> and add yourself.` : ''}</p>`,
+        ${!me() ? html`Not on the tree yet? <a href="#/signup" data-close-link>Make your own sign in</a> and add yourself.` : ''}</p>`,
     onMount(el, close) {
       personPicker($('#viewer-picker', el), {
         placeholder: 'Type your name...',

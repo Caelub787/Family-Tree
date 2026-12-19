@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { isFamily, isEditor, canUseAI, aiReady } from '../app.js';
+import { isFamily, isEditor, canUseAI, aiReady, canChange } from '../app.js';
 import {
   html, setHTML, $, $$, openModal, formData, showError, toast, confirmDialog, personPicker, fileSize, docIcon,
   renderRichText, invalidatePeople, busy, icon, shortDate,
@@ -33,6 +33,7 @@ export async function render(app, { params }) {
   }, authors] = await Promise.all([api.get(`/api/documents/${id}`), loadAuthors('documents', id)]);
   const fieldsBy = authors?.fields || {};
   const family = isFamily();
+  const change = canChange();
   const linkedIds = d.people.map((p) => p.id);
   const suggestions = (d.ai_people || []).filter((s) => s.person_id && !linkedIds.includes(s.person_id));
   const others = (d.ai_people || []).filter((s) => !s.person_id);
@@ -73,8 +74,10 @@ export async function render(app, { params }) {
           ${d.needs_names ? html`<div class="notice notice-who">
             <span class="who-mark">?</span>
             <div><strong>Not everyone in this has a name yet.</strong>
-              <div class="small">${family ? 'If you know who someone is, add them below or leave a note.' : html`Know who is in it? <a href="#/login">Sign in</a> to add names or leave a note.`}</div>
-              ${family ? html`<button class="btn btn-small" id="names-done" style="margin-top:8px">${icon('check')} Everyone is named now</button>` : ''}</div>
+              <div class="small">${change ? 'If you know who someone is, add them below or leave a note.'
+                : family ? 'Know who is in it? Let one of the editors know.'
+                : html`Know who is in it? <a href="#/login">Sign in</a> to add names or leave a note.`}</div>
+              ${change ? html`<button class="btn btn-small" id="names-done" style="margin-top:8px">${icon('check')} Everyone is named now</button>` : ''}</div>
           </div>` : ''}
 
           <div class="section">
@@ -85,7 +88,7 @@ export async function render(app, { params }) {
                 ${canEdit ? html`<button data-unlink="${p.id}" aria-label="Remove ${p.name}">✕</button>` : ''}</span>`)
                 : html`<span class="muted small">No one linked yet.</span>`}
             </div>
-            ${family ? html`<div style="margin-top:10px"><div id="people-picker"></div>
+            ${change ? html`<div style="margin-top:10px"><div id="people-picker"></div>
               <div class="action-row" style="margin-top:8px">
                 <button class="btn btn-small" id="add-people">${icon('link')} Link these people</button>
                 <button class="btn btn-small btn-ghost" id="add-new-person">${icon('userPlus')} Someone not on the tree</button>
@@ -118,7 +121,7 @@ export async function render(app, { params }) {
             </div>
             ${d.ai_summary ? html`<div class="prose">${renderRichText(d.ai_summary)}</div>` : ''}
             ${d.ai_facts?.length ? html`<h4>Facts</h4><ul class="facts-list">${d.ai_facts.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
-            ${family && suggestions.length > 1 ? html`<button class="btn btn-small btn-primary" id="link-all" style="margin-top:6px">${icon('link')} Link all ${suggestions.length} people it found</button>` : ''}
+            ${change && suggestions.length > 1 ? html`<button class="btn btn-small btn-primary" id="link-all" style="margin-top:6px">${icon('link')} Link all ${suggestions.length} people it found</button>` : ''}
             ${family && suggestions.length ? html`<h4>People the AI thinks are in it</h4>
               <ul class="suggest-list">${suggestions.map((s) => html`<li>
                 <div><strong>${s.name}</strong> <span class="muted small">(${s.role}, ${s.confidence} match)</span></div>
@@ -128,7 +131,7 @@ export async function render(app, { params }) {
               <ul class="suggest-list">${others.map((s, i) => html`<li>
                 <div><strong>${s.name}</strong> <span class="muted small">(${s.role})</span></div>
                 ${s.reason ? html`<div class="muted small">${s.reason}</div>` : ''}
-                ${family ? html`<button class="btn btn-small" data-add-name="${i}" style="margin-top:6px">${icon('userPlus')} Add to the tree</button>` : ''}</li>`)}</ul>` : ''}
+                ${change ? html`<button class="btn btn-small" data-add-name="${i}" style="margin-top:6px">${icon('userPlus')} Add to the tree</button>` : ''}</li>`)}</ul>` : ''}
           </div>` : ''}
 
           <div class="section">
@@ -154,7 +157,7 @@ export async function render(app, { params }) {
   if (aiBusy) watchDocument(d.id, refresh);
   if (family) {
     mountNotes($('#doc-notes'), d.id, notes, {
-      canAdd: true,
+      canAdd: change,
       onChange: (list) => {
         const count = $('#notes-count');
         if (!count) return;
@@ -164,7 +167,7 @@ export async function render(app, { params }) {
     });
   }
 
-  if (family) {
+  if (change) {
     const setNeedsNames = async (value) => {
       try {
         await api.put(`/api/documents/${d.id}/needs-names`, { value });

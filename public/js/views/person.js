@@ -1,5 +1,5 @@
 import { api, watchJob } from '../api.js';
-import { isEditor, isFamily, canUseAI, loadSettings, me } from '../app.js';
+import { isEditor, canChange, canUseAI, loadSettings, me } from '../app.js';
 import {
   html, setHTML, $, $$, avatar, docCard, renderRichText, showError, toast, confirmDialog,
   invalidatePeople, plural, icon, cap, mapUrl,
@@ -9,7 +9,7 @@ import {
   PARENT_WORD, CHILD_WORD, NAME_TYPES, partnerLabel, partnersHeading,
 } from '../forms.js';
 import { profilePhotoModal } from '../photo.js';
-import { canPickViewer, chooseViewer, clearViewer } from '../viewer.js';
+import { canPickSelf, chooseViewer, clearViewer } from '../viewer.js';
 import { maybeSameCard, wireMaybeSame, findDoubleModal } from '../doubles.js';
 import { parentHintsHtml, wireParentHints } from '../parenthints.js';
 import {
@@ -44,7 +44,7 @@ export async function render(app, { params, query }) {
   if (photoBy) by.photo = photoBy;
   const links = authors?.links || {};
   const editor = isEditor();
-  const family = isFamily();
+  const family = canChange();
   const user = me();
   const canClaim = !!user && !user.person_id && (p.living || detail.could_be_living) && !detail.account_name;
   const fact = (label, value, key) => (value ? html`<dt>${label}</dt><dd>${value}${byNote(by[key])}</dd>` : '');
@@ -102,14 +102,14 @@ export async function render(app, { params, query }) {
             ${detail.is_me ? html`<span class="pill pill-you">This is you</span>` : detail.relationship ? html`<span class="pill">Your ${detail.relationship}</span>` : ''}
             ${detail.account_name && !detail.is_me ? html`<span class="pill pill-teal">${icon('check')} On the site</span>` : ''}
           </div>
-          ${canPickViewer() && detail.is_me ? html`<button type="button" class="link-btn" data-act="not-me">Not you? Change who you are</button>` : ''}
+          ${canPickSelf() && detail.is_me ? html`<button type="button" class="link-btn" data-act="not-me">Not you? Change who you are</button>` : ''}
           ${authors?.added ? byNote(authors.added, 'Added') : detail.added_by ? html`<div class="muted small">Added by ${detail.added_by}</div>` : ''}
           ${byRow(by, [['first_name', 'First name'], ['middle_name', 'Middle name'], ['last_name', 'Last name'], ['maiden_name', 'Maiden name'],
             ['nickname', 'Nickname'], ['sex', 'Sex'], ['living', 'Living'], ['photo', 'Photo']])}
           <div class="action-row">
             <a class="btn btn-small" href="#/?person=${p.id}">${icon('tree')} In the tree</a>
             ${canClaim ? html`<button class="btn btn-small btn-clay" data-act="claim">${icon('user')} This is me</button>` : ''}
-            ${canPickViewer() && !detail.is_me ? html`<button class="btn btn-small btn-clay" data-act="pick-me" title="See how everyone is related to this person">${icon('user')} This is me</button>` : ''}
+            ${canPickSelf() && !detail.is_me ? html`<button class="btn btn-small btn-clay" data-act="pick-me" title="See how everyone is related to this person">${icon('user')} This is me</button>` : ''}
             ${detail.can_edit ? html`<button class="btn btn-small" data-act="edit">${icon('edit')} Edit</button>` : ''}
             ${family ? html`<button class="btn btn-small" data-act="relative">${icon('plus')} Add relative</button>` : ''}
             ${family ? html`<a class="btn btn-small" href="#/upload?person=${p.id}">${icon('camera')} Add papers</a>` : ''}

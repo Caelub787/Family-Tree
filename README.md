@@ -8,7 +8,10 @@ A website to keep all of Nana's old photos, letters, newspaper clippings and rec
 * **Lines you can follow.** Every family gets its own track between the rows, so two families' lines never run on top of each other. When a line has to cross another one, the line underneath gets a small break, so you can tell lines that pass by from lines that join (lines that touch are joined). Families whose lines run close together get their own soft color, so you can follow each one. Tap a line (or point at it on a computer) to light up that whole family and fade everyone else, and tap it again to let go. The person you pick has their lines in teal (up to their parents, across to their partners and down to their kids), and they draw themselves in when you pick someone new. Exes are joined with a lighter line. This works the same in both tree views.
 * **See everyone at once.** Tap **Everyone** at the top of the tree to see the whole family in one picture, not just one person's direct line. Aunts, uncles, cousins, in laws, a grandma's second husband, exes and half siblings all show up in their own row by generation, with lines for who is with who. Tapping someone opens their info without the tree jumping around. The choice is remembered on each phone or computer, and tapping it again goes back to the usual view.
 * **"Is Adam her dad too?"** If someone has only one parent listed and that parent has a partner, their page asks if the partner is their other parent (by birth, adopted or step) so you can link them in one tap, or say no and it stops asking. A parent's page also lists all of their kids who are missing the other parent, so you can tick them and add them all at once. When adding a relative, the choices say whose they are ("Mylee-Jo's parent", "Mylee-Jo's child") and the form says in plain words what it will save, and warns you if it looks backwards, like picking "child" for someone born before them.
-* **Family accounts.** Family members join with a family code, then sign in as themselves.
+* **Family only.** Strangers who find the link just see a "Family only" page with one box. Type the family code and you can look at everything. Type the editor password and you can change things too. Right after, you pick who you are on the tree, so everyone shows how they're related to you and anything you change has your name on it in the history.
+* **Invite links that just work.** Share the invite link from Settings (it looks like `yoursite.com/join/maple-river-42`, with nothing a texting app can cut off). Tapping it fills in the family code, lets them right in, and asks who they are. If the code was changed since, it says so.
+* **Forgot the code?** There's no email. Instead the front page shows who to text and their number (whatever you put in Settings), with a button that starts the text for you.
+* **Own sign ins.** Anyone can still make their own name and password with the family code. With their own sign in they can add papers and photos, put themselves on the tree, and change what they added.
 * **Add yourself to the tree.** Once you join, the site walks you through finding your spot. You pick the closest relative already on the tree, say how you're related ("she's my grandma"), and fill in anyone in between, like your mom or dad. Everyone gets added and linked in one go. When searching for yourself, a married or maiden name still finds you (try just your first name if not), and anyone who could still be living shows up even if they were marked as passed away by mistake. Signing in as someone marks them as living, so their details go private.
 * **"Is she still living?"** If someone born in the last 90 years is marked as passed away but has no date or place of death, editors see a question on their page with a one tap "Yes, still living". Tree files with no birthday for a living person no longer mark them as passed away; the site goes by how old their kids, parents and partners are.
 * **"Your grandmother", "your second cousin".** When you're signed in and on the tree, every card and page shows how that person is related to you.
@@ -38,23 +41,25 @@ A website to keep all of Nana's old photos, letters, newspaper clippings and rec
 * **Change history and undo.** Every change anyone makes is saved with who made it and when. Editors can open **Me > Change history** (or the History button on any person or paper) to see exactly what was different before and after, undo a whole change, or put just one part back how it was. If someone changed the same thing again later, an undo leaves their newer work alone and tells you. Undo works for deletes too, and for bringing in a tree file. Deleted photos and papers are kept for 90 days so they can come back.
 * **Show who edited what.** Turn on the "Show who edited what" switch on any person or paper to see who last changed each part (name, dates, places, who's in a photo, who linked a relative) and which person wrote each part of a story or typed out letter, each in their own color. It's off unless you turn it on, and the choice is remembered on that phone or computer.
 * **Install it like an app.** On iPhone, Android or a computer, the site can be added to the home screen or dock and opens in its own window like an app. The Me page has a "Get the app" card with the steps for your phone or browser.
+* **Opens fast.** Files are squeezed before they're sent, all the app's pieces load at the same time, and the family data starts loading before the rest of the page arrives. After the first visit, the phone keeps its own copy of the app, so it opens right away and only checks for updates. When there's a new version it switches over on its own (or on your next tap if you're in the middle of typing). The tree's lines grow out with the cards instead of showing up after them.
 * **Backups.** Settings has a button that downloads everything (database and every file) as one zip.
 
 ## Who can do what
 
-* **Anyone with the link** can look at the tree, people and documents (except private ones and living people's details).
-* **Family members** join with the family code. They see everything, can add papers and photos, put themselves on the tree, and add relatives. They can change the people and papers they added themselves, but not other people's.
-* **Family editors** can change anything, run Settings, and make or turn off the family code. You become an editor by signing in with the edit password, or by joining with the edit password as your family code. An editor can also make anyone else an editor in Settings.
-* If you'd rather the whole site be private, set a `SITE_PASSWORD`. Then visitors need that password or a family account to look at anything.
+* **Strangers** only see the "Family only" page. (An editor can turn **Family only** off in Settings. Then anyone with the link can look around, but still can't see living people's details or private papers.)
+* **The family code** lets someone see everything: every person, every paper, living people's details. They can't add or change anything.
+* **The editor password** (`EDIT_PASSWORD` in Render) lets someone change anything and open Settings.
+* Either way, they pick who they are on the tree right after typing it, and can pick again from the Me page.
+* **Own sign ins.** Anyone with the family code can also make their own name and password. Then they can add papers and photos, put themselves on the tree, add relatives, and change what they added. Making it with the editor password as the code makes an editor sign in. An editor can make anyone an editor in Settings.
 
-### Getting the family signed up
+### Letting the family in
 
-1. Sign in as an editor and go to **Me > Settings**.
-2. Under **Family accounts**, tap **Make a family code**. You'll get something like `maple-river-42`.
-3. Tap **Copy invite link** and text or email it to the family. The link fills in the code for them.
-4. They pick a name and password, then the site helps them add themselves to the tree.
+1. Come in with the editor password and go to **Me > Settings**.
+2. Under **Getting in**, tap **Make a family code**. Make one up yourself (like `reedfamily1950`; capitals and spaces don't matter) or let the site make one like `maple-river-42`.
+3. Fill in **Who to text for help** with your name and phone number. That's what shows when someone taps "Forgot the code?". Anyone who opens the site can see it there, so only put in a number you're OK sharing with whoever has the link.
+4. Tap **Share invite link** and text it to the family. Tapping it lets them right in and asks who they are.
 
-If someone forgets their password, open their account in Settings and tap **New password**. If someone linked themselves to the wrong person, you can fix that there too. To stop new sign ups, tap **Turn off joining**. People who already joined can still sign in.
+Changing the family code means everyone who came in with the old one has to type the new one. If someone with their own sign in forgets their password, open their account in Settings and tap **New password**.
 
 ## Putting it online with Render
 
@@ -72,8 +77,8 @@ Then:
    * `EDIT_PASSWORD`: the password family editors will use. Make it something decent and only give it to people you trust to change things.
    * `ANTHROPIC_API_KEY`: the Claude key from above.
 4. Click **Apply**. The first build takes a few minutes. When it's done, Render gives you a link like `https://family-archive-abcd.onrender.com`.
-5. Open the link, tap **Sign in**, then **Join the family**. Use the edit password as the family code. That makes you an editor with your own account.
-6. Add Nana (or whoever you want in the middle of the tree) as the first person, or bring in tree files from Ancestry with the + button. Then make a family code so everyone else can join.
+5. Open the link and type the edit password in the box. You're in as an editor.
+6. Add Nana (or whoever you want in the middle of the tree) as the first person, or bring in tree files from Ancestry with the + button. Then make a family code in Settings so everyone else can come in.
 
 Want your own web address like `ourfamily.com`? Buy the name anywhere and add it in Render under your site's **Settings > Custom Domains**.
 
@@ -130,8 +135,8 @@ Change these in Render under your site's **Environment** tab. The site restarts 
 
 | Setting | What it does |
 | --- | --- |
-| `EDIT_PASSWORD` | Shared password for family editors, and the family code that makes an editor account. Changing it signs out anyone using the shared password. |
-| `SITE_PASSWORD` | Optional. If set, people need it just to look at the site. |
+| `EDIT_PASSWORD` | The editor password. Type it on the front page to change things. It also works as the code for making your own editor sign in. Changing it signs out anyone who came in with the old one. |
+| `SITE_PASSWORD` | Optional and mostly not needed now that the site is family only. If set, it lets people look around without seeing living people's details. |
 | `ANTHROPIC_API_KEY` | Your Claude key. Leave it out and the site works fine, just without the AI. |
 | `ASSISTANT_FOR_VISITORS` | Set to `true` to let visitors who aren't signed in use the Ask the AI page. Off by default since it costs money. |
 | `VISITOR_CHAT_DAILY_LIMIT` | How many questions visitors can ask per day in total, if the above is on. Default 25. |

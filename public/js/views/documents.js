@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { isEditor, isFamily, aiReady } from '../app.js';
+import { isEditor, isFamily, aiReady, canChange } from '../app.js';
 import { html, setHTML, $, $$, docCard, getPeopleList, showError, toast, plural, icon, readAllMessage } from '../ui.js';
 
 const PAGE = 60;
@@ -11,18 +11,18 @@ export async function render(app, { query }) {
     type: query.get('type') || '',
     person: query.get('person') || '',
     sort: query.get('sort') || 'date',
-    filter: isFamily() && query.get('filter') === 'unsorted' ? 'unsorted' : '',
+    filter: canChange() && query.get('filter') === 'unsorted' ? 'unsorted' : '',
   };
   let status = null;
   if (isEditor() && aiReady()) status = await api.get('/api/ai/status').catch(() => null);
   // How many photos and papers still need names (nobody linked, or marked as not sure).
-  const unsorted = isFamily() ? (await api.get('/api/documents?unsorted=1&limit=1').catch(() => null))?.total || 0 : 0;
+  const unsorted = canChange() ? (await api.get('/api/documents?unsorted=1&limit=1').catch(() => null))?.total || 0 : 0;
 
   setHTML(app, html`
     <div class="page">
       <div class="page-head">
         <h1>Archive</h1>
-        ${isFamily() ? html`<a class="btn btn-clay btn-small" href="#/upload">${icon('camera')} Add papers</a>` : ''}
+        ${canChange() ? html`<a class="btn btn-clay btn-small" href="#/upload">${icon('camera')} Add papers</a>` : ''}
         <p class="page-sub">Letters, photos, clippings and everything else the family has kept.</p>
       </div>
       ${unsorted && !f.filter ? html`<div class="notice notice-who">
@@ -57,7 +57,7 @@ export async function render(app, { query }) {
       ${f.filter ? html`<div class="notice notice-who small">Showing photos and papers that still need names.
         <a class="btn btn-small btn-primary" href="#/sort" style="margin-left:6px">${icon('stack')} Go through them</a></div>` : ''}
       <div class="filter-chips" id="type-chips">
-        ${isFamily() ? html`<button type="button" class="filter-chip chip-who ${f.filter ? 'on' : ''}" data-filter="unsorted">? Needs sorting${unsorted ? ` (${unsorted})` : ''}</button>` : ''}
+        ${canChange() ? html`<button type="button" class="filter-chip chip-who ${f.filter ? 'on' : ''}" data-filter="unsorted">? Needs sorting${unsorted ? ` (${unsorted})` : ''}</button>` : ''}
         <button type="button" class="filter-chip ${!f.type ? 'on' : ''}" data-type="">All</button>
         ${Object.entries(types).map(([k, label]) => html`<button type="button" class="filter-chip ${f.type === k ? 'on' : ''}" data-type="${k}">${label}</button>`)}
       </div>
@@ -128,7 +128,7 @@ export async function render(app, { query }) {
     if (!loaded.length) {
       const filtered = f.q || f.type || f.person || f.filter;
       setHTML($('#doc-count'), f.filter && !f.q && !f.type && !f.person ? 'Everything has names. Nice work!'
-        : filtered ? 'Nothing matches that. Try fewer words or another filter.' : html`The archive is empty for now.${isFamily() ? html` Got an old photo or letter? <a href="#/upload">Add the first one</a>.` : ''}`);
+        : filtered ? 'Nothing matches that. Try fewer words or another filter.' : html`The archive is empty for now.${canChange() ? html` Got an old photo or letter? <a href="#/upload">Add the first one</a>.` : ''}`);
     } else {
       $('#doc-count').textContent = data.total > loaded.length ? `Showing ${loaded.length} of ${data.total}` : plural(data.total, 'item');
     }

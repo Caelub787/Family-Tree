@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { isEditor, loadSettings, signOut } from '../app.js';
+import { state, isEditor, loadSettings, signOut } from '../app.js';
 import {
   html, setHTML, $, $$, avatar, showError, toast, busy, confirmDialog, formData, icon, personRow, invalidatePeople, getPeopleList,
 } from '../ui.js';
@@ -50,22 +50,41 @@ export async function render(app) {
   const user = data.user;
 
   if (!user) {
-    // Signed in with the shared editor password, so there is no personal account yet.
+    // Came in with the family code or the editor password, so there's no
+    // personal account. Who they are is who they picked after the code.
+    const as = state.settings.as_person;
+    const editor = isEditor();
+    const people = await getPeopleList().catch(() => []);
+    const mine = as ? people.find((p) => p.id === as.id) : null;
+    const first = as ? as.name.split(' ')[0] : '';
     setHTML(app, html`
       <div class="page narrow">
-        <div class="me-hero">${avatar({ display_name: 'Editor' }, 'lg')}
-          <div><h1>Family editor</h1><div class="muted">Signed in with the shared editor password</div></div></div>
-        <div class="cta-card">
-          <h2>Make your own account</h2>
-          <p>With your own account you can put yourself on the tree and see how everyone is related to you.
-            Use the editor password as the family code and you will stay an editor.</p>
-          <a class="btn btn-big" href="#/join">Make my account</a>
-        </div>
+        <div class="me-hero">${avatar(mine || { display_name: as?.name || (editor ? 'Editor' : 'Family') }, 'lg')}
+          <div><h1>${first ? `Hi, ${first}` : editor ? 'Family editor' : 'Welcome'}</h1>
+            <div class="muted">${editor ? 'Came in with the editor password, so you can change things' : 'Came in with the family code, so you can look at everything'}</div></div></div>
+
+        ${as ? html`
+          <div class="section-head"><h2>You on the tree</h2></div>
+          <div class="list">${personRow({ ...(mine || { id: as.id, display_name: as.name }), is_me: true }, { sub: mine?.life_span || 'Tap to see your page' })}</div>
+          <div class="action-row" style="margin-top:10px">
+            <a class="btn btn-small btn-primary" href="#/?person=${as.id}">${icon('tree')} Show me in the tree</a>
+            <a class="btn btn-small" href="#/whoami">Not you? Pick someone else</a>
+          </div>`
+        : html`<div class="cta-card">
+            <h2>Who are you?</h2>
+            <p>Find yourself on the tree, and everyone will show how they're related to you, like "your grandma".</p>
+            <a class="btn btn-big" href="#/whoami">${icon('search')} Find myself</a>
+          </div>`}
+
+        ${birthdaysHtml(birthdaysSoon(people), as?.id)}
         ${appCard()}
-        <div class="list">
-          ${isEditor() ? html`<a class="row" href="#/history"><span class="row-text"><span class="row-title">Change history</span><span class="row-sub">See every change and undo mistakes</span></span><span class="row-end">${icon('refresh')}</span></a>
-          <a class="row" href="#/settings"><span class="row-text"><span class="row-title">Settings</span><span class="row-sub">Family accounts, AI, backups</span></span><span class="row-end">${icon('settings')}</span></a>` : ''}
-          <button class="row" id="sign-out"><span class="row-text"><span class="row-title">Sign out</span></span><span class="row-end">${icon('logout')}</span></button>
+        <div class="section">
+          <div class="list">
+            ${editor ? html`<a class="row" href="#/history"><span class="row-text"><span class="row-title">Change history</span><span class="row-sub">See every change and undo mistakes</span></span><span class="row-end">${icon('refresh')}</span></a>
+            <a class="row" href="#/settings"><span class="row-text"><span class="row-title">Settings</span><span class="row-sub">Family code, who to text for help, AI, backups</span></span><span class="row-end">${icon('settings')}</span></a>
+            <a class="row" href="#/signup"><span class="row-text"><span class="row-title">Make my own sign in</span><span class="row-sub">A name and password just for you. Use the editor password as the code and you stay an editor.</span></span><span class="row-end">${icon('right')}</span></a>` : ''}
+            <button class="row" id="sign-out"><span class="row-text"><span class="row-title">Sign out</span></span><span class="row-end">${icon('logout')}</span></button>
+          </div>
         </div>
       </div>`);
     $('#sign-out').onclick = signOut;

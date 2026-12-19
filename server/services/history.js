@@ -10,11 +10,14 @@ import { AVATAR_DIR } from '../config.js';
 import { displayName, httpError } from './people.js';
 import { removeStoredFiles } from './files.js';
 import { broadcast } from './live.js';
+import { asPersonRow } from '../auth.js';
 
 /* ---------- Starting and finishing a change ---------- */
 
 export function whoOf(req) {
   if (req.user) return req.user.display_name || req.user.username || 'Someone';
+  const as = asPersonRow(req);
+  if (as) return `${displayName(as)}${req.isEditor ? ' (editor password)' : ''}`;
   if (req.isEditor) return 'Someone with the edit password';
   return 'A visitor';
 }
@@ -145,6 +148,7 @@ const FIELDS = {
 const SETTING_NAMES = {
   site_title: 'site name', site_intro: 'welcome message', root_person_id: 'person the tree opens on',
   ai_monthly_budget: 'AI monthly limit', ai_for_members: 'AI for family members', model_research: 'AI model',
+  family_only: '"Family only" switch', join_code: 'family code', help_name: 'name to text for help', help_phone: 'number to text for help',
 };
 const PARENT_KIND = { birth: 'a parent', adopted: 'an adoptive parent', step: 'a stepparent', foster: 'a foster parent', guardian: 'a guardian' };
 

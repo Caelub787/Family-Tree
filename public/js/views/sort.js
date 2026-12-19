@@ -1,7 +1,7 @@
 // Go through photos and papers one at a time and say who is in each one.
 // Works on a batch you just uploaded, or on everything that still needs names.
 import { api } from '../api.js';
-import { isFamily } from '../app.js';
+import { isFamily, canChange } from '../app.js';
 import {
   html, setHTML, $, $$, personPicker, showError, icon, plural, docIcon, invalidatePeople, formData, busy,
 } from '../ui.js';
@@ -149,7 +149,7 @@ export async function render(app, { query }) {
         </div>
       </div>`);
 
-    mountNotes($('#sort-notes'), d.id, notes, { canAdd: isFamily() });
+    mountNotes($('#sort-notes'), d.id, notes, { canAdd: canChange() });
     if (kept?.note) {
       const box = $('#sort-notes textarea');
       if (box) box.value = kept.note;

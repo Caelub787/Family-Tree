@@ -4,6 +4,7 @@ import { db, setSetting, parseJSON } from '../db.js';
 import {
   requireAccount, requireEditor, publicUser, signInUser, hashPassword, checkPassword, checkNewPassword, joinCode,
 } from '../auth.js';
+import { EDIT_PASSWORD } from '../config.js';
 import { getPerson, shapePerson, httpError, displayName, couldBeLiving } from '../services/people.js';
 import { placeUser, claimPerson, markLiving } from '../services/placement.js';
 
@@ -117,8 +118,18 @@ router.get('/users', requireEditor, (_req, res) => {
   });
 });
 
+// The family code: a new made up one, one the editor typed, or off.
+// Changing it means everyone who came in with the old code types the new one.
 router.post('/users/join-code', requireEditor, (req, res) => {
-  const code = req.body?.action === 'off' ? '' : friendlyCode();
+  let code = '';
+  if (req.body?.action === 'set') {
+    code = String(req.body?.code || '').trim().replace(/\s+/g, ' ');
+    const letters = code.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (letters.length < 6 || code.length > 60) throw httpError(400, 'Please use a family code with at least 6 letters or numbers.');
+    if (EDIT_PASSWORD && letters === EDIT_PASSWORD.toLowerCase().replace(/[^a-z0-9]/g, '')) {
+      throw httpError(400, 'That is the editor password. Pick a different code for the family.');
+    }
+  } else if (req.body?.action !== 'off') code = friendlyCode();
   setSetting('join_code', code);
   res.json({ join_code: code });
 });

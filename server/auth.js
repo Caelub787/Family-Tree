@@ -9,12 +9,19 @@ const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
 
 /*
   Who someone is, from least to most trusted:
-    visitor  nobody signed in. Can look around unless SITE_PASSWORD is set.
+    visitor  nobody signed in. Sees the "Family only" page, unless an editor
+             turned "Family only" off in Settings (then they can look around,
+             without living people's details).
     viewer   typed the SITE_PASSWORD. Can look around.
-    member   a family account. Sees living people and private papers, can add
-             themselves and relatives, upload, and edit what they added.
+    family   typed the family code. Sees everything, changes nothing.
+    member   a family account. Sees everything, can add themselves and
+             relatives, upload, and edit what they added.
     editor   a family account an editor promoted, or anyone who typed the
              EDIT_PASSWORD. Can change anything.
+
+  Anyone who came in with a code (family or editor) then picks who they are on
+  the tree. That's kept in their sign in cookie, so labels read "your mother"
+  and the history shows their name next to what they changed.
 */
 
 // A short fingerprint of a password, so changing the password on Render
@@ -54,9 +61,19 @@ export function sitePasswordOn() {
 // People may type the code with spaces or capitals, so compare just letters and numbers.
 const normalizeCode = (c) => String(c).toLowerCase().replace(/[^a-z0-9]/g, '');
 
+// The family code. Editors make or type one in Settings. It lets family in to
+// look around, and also works for making a family account.
 export function joinCode() {
   return getSetting('join_code', '');
 }
+
+// On (the default): strangers only see the "Family only" page.
+export function familyOnly() {
+  return getSetting('family_only', '1') !== '0';
+}
+
+const familyCodePrint = () => fingerprint(`family:${normalizeCode(joinCode())}`);
+const findPerson = db.prepare('SELECT id, first_name, last_name, nickname FROM people WHERE id = ?');
 
 const findUser = db.prepare('SELECT * FROM users WHERE id = ?');
 const touchUser = db.prepare("UPDATE users SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < datetime('now', '-1 hour'))");
@@ -76,14 +93,27 @@ export function attachRole(req, _res, next) {
         touchUser.run(row.id);
       }
     } else if (parts[0] === 'editor' && editingConfigured() && parts[1] === fingerprint(EDIT_PASSWORD)) role = 'editor';
+    else if (parts[0] === 'family' && joinCode() && parts[1] === familyCodePrint()) role = 'family';
     else if (parts[0] === 'viewer' && sitePasswordOn() && parts[1] === fingerprint(SITE_PASSWORD)) role = 'viewer';
+    // Who someone who came in with a code said they are.
+    if (!user && (role === 'editor' || role === 'family')) {
+      const pid = Number(parts[2]);
+      if (Number.isInteger(pid) && pid > 0 && findPerson.get(pid)) req.asPerson = pid;
+    }
   }
   req.user = user;
   req.role = role;
   req.isEditor = role === 'editor';
-  req.isFamily = role === 'editor' || role === 'member';
-  req.canView = !sitePasswordOn() || role !== null;
+  req.isFamily = role === 'editor' || role === 'member' || role === 'family';
+  req.canChange = role === 'editor' || role === 'member';
+  req.asPerson = req.asPerson || null;
+  req.canView = role !== null || (!sitePasswordOn() && !familyOnly());
   next();
+}
+
+// The person someone came in as, with a code (not an account).
+export function asPersonRow(req) {
+  return req.asPerson ? findPerson.get(req.asPerson) : null;
 }
 
 export function requireView(req, res, next) {
@@ -91,8 +121,14 @@ export function requireView(req, res, next) {
   res.status(401).json({ error: 'This family site is private. Please sign in.', needLogin: true });
 }
 
+// Looking needs any family sign in. Changing things needs an editor or a
+// family account (the family code is for looking only).
 export function requireFamily(req, res, next) {
-  if (req.isFamily) return next();
+  const looking = req.method === 'GET' || req.method === 'HEAD';
+  if (looking ? req.isFamily : req.canChange) return next();
+  if (req.isFamily) {
+    return res.status(403).json({ error: 'The family code lets you look at everything, but only editors can change things.' });
+  }
   res.status(403).json({ error: 'Please sign in with your family account to do that.', needLogin: true });
 }
 
@@ -132,7 +168,8 @@ export function publicUser(u) {
 }
 
 // { username, password } signs in to a family account.
-// { password } alone checks the shared edit or site password.
+// { password } alone checks the shared codes: the edit password, then the
+// family code, then the site password.
 export async function login(req, res) {
   if (tooManyAttempts(req.ip)) {
     return res.status(429).json({ error: 'Too many tries. Please wait 15 minutes and try again.' });
@@ -150,13 +187,31 @@ export async function login(req, res) {
   }
 
   let role = null;
-  if (editingConfigured() && safeEqual(password, EDIT_PASSWORD)) role = 'editor';
+  const code = joinCode();
+  const typed = password.trim();
+  if (editingConfigured() && (safeEqual(password, EDIT_PASSWORD) || safeEqual(typed, EDIT_PASSWORD))) role = 'editor';
+  else if (code && normalizeCode(typed) && safeEqual(normalizeCode(typed), normalizeCode(code))) role = 'family';
   else if (sitePasswordOn() && safeEqual(password, SITE_PASSWORD)) role = 'viewer';
-  if (!role) return res.status(401).json({ error: 'That password did not work.' });
+  if (!role) {
+    return res.status(401).json({ error: "That code didn't work. Check the spelling, or ask for the newest code." });
+  }
   attempts.delete(req.ip);
-  const pw = role === 'editor' ? EDIT_PASSWORD : SITE_PASSWORD;
-  res.cookie(COOKIE, `${role}:${fingerprint(pw)}`, cookieOptions());
+  const print = role === 'editor' ? fingerprint(EDIT_PASSWORD) : role === 'family' ? familyCodePrint() : fingerprint(SITE_PASSWORD);
+  res.cookie(COOKIE, `${role}:${print}`, cookieOptions());
   res.json({ ok: true, role });
+}
+
+// After coming in with a code: "Who are you?" Saves the person in the cookie
+// (or clears it with no person_id).
+export function chooseAsPerson(req, res) {
+  if (req.user || !(req.role === 'editor' || req.role === 'family')) {
+    return res.status(400).json({ error: 'This is only for people who came in with the family code or the editor password.' });
+  }
+  const pid = req.body?.person_id ? Number(req.body.person_id) : 0;
+  if (pid && (!Number.isInteger(pid) || !findPerson.get(pid))) return res.status(404).json({ error: 'That person was not found.' });
+  const [kind, print] = String(req.signedCookies[COOKIE]).split(':');
+  res.cookie(COOKIE, `${kind}:${print}:${pid || 0}`, cookieOptions());
+  res.json({ ok: true, person_id: pid || null });
 }
 
 export function cleanUsername(value) {
