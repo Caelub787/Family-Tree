@@ -129,20 +129,12 @@ function paintLines(t = 1, opts = {}) {
   drawLines(lineLayer(), linesAt(t), { highlight: lines.hover ?? lines.main, cardH: lines.cardH, ...opts });
 }
 
-// On the first drawing the cards come in one generation after another. This
-// is when each card starts moving (the same sum the tree library uses), so the
-// lines can grow out right along with them.
-function introDelay(tree, up, d, time) {
-  const level = time * 0.4;
-  let delay = d.depth * level;
-  if ((d.depth !== 0 || d.spouse) && !d.is_ancestry) delay += up * level + (d.spouse ? level : 0) + d.depth * level;
-  return delay;
-}
-
 const TRANSITION = 600;
-// The first time the tree opens it plays the welcome; coming back to it is quicker.
-const INTRO_FIRST = 450;
-const INTRO_AGAIN = 250;
+// When the tree opens everyone comes in together, spreading out from the
+// middle. It's quick so nobody is left waiting to show up, and quicker still
+// coming back to the tree.
+const INTRO_FIRST = 320;
+const INTRO_AGAIN = 200;
 let introPlayed = false;
 
 function drawChartLines({ initial = false, transition_time: time = TRANSITION } = {}) {
@@ -164,17 +156,12 @@ function drawChartLines({ initial = false, transition_time: time = TRANSITION } 
   lines.timer = null;
   const layer = lineLayer();
   const ease = window.d3.easeCubic;
-  let total = time;
-  let step = (elapsed) => ease(Math.min(1, elapsed / time));
+  const total = time;
+  const step = (elapsed) => ease(Math.min(1, elapsed / time));
   layer.style.transition = 'none';
   layer.style.opacity = '1';
   if (initial) {
-    // Each card has its own start, so each line follows its own cards.
-    const up = Math.max(0, ...tree.data.map((d) => (d.is_ancestry ? d.depth : 0)));
-    const delays = new Map(tree.data.map((n) => [n, introDelay(tree, up, n, time)]));
-    total = Math.max(0, ...delays.values()) + time;
-    step = (elapsed) => (n) => ease(Math.min(1, Math.max(0, (elapsed - delays.get(n)) / time)));
-    // A quick fade so nothing shows before the first cards do.
+    // The lines start where the cards start and fade in with them.
     layer.style.opacity = '0';
     requestAnimationFrame(() => {
       layer.style.transition = `opacity ${Math.round(time * 0.8)}ms ease-out`;
@@ -195,7 +182,16 @@ function drawChartLines({ initial = false, transition_time: time = TRANSITION } 
 }
 
 function updateTree(opts = {}) {
-  chart.updateTree(opts);
+  if (opts.initial) {
+    // The library's own first drawing brings people in one generation at a
+    // time, so on a big tree the last ones took a couple of seconds to show.
+    // Drawing it as an update instead brings everyone in at once.
+    chart.updateTree({ ...opts, initial: false, tree_position: 'inherit' });
+    const svg = chart.svg;
+    window.f3.handlers.treeFit({ svg, svg_dim: svg.getBoundingClientRect(), tree_dim: chart.store.getTree().dim, transition_time: 0 });
+  } else {
+    chart.updateTree(opts);
+  }
   lines.focus?.clear();
   drawChartLines(opts);
 }
