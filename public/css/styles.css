@@ -607,9 +607,12 @@ a.row:hover, button.row:hover { background: var(--surface-2); }
 }
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 /* The top strip stays put while the panel scrolls, so the X never scrolls away.
-   On phones you can also drag the strip down to close the panel. */
+   On phones you can also drag the strip down to close the panel.
+   Its "top" matches the panel's top padding (as a minus), because a sticky
+   strip sticks below the padding. With top: 0 it sat lower than it should
+   and covered the top of the person's name. */
 .panel-top {
-  position: sticky; top: 0; z-index: 3;
+  position: sticky; top: -8px; z-index: 3;
   height: 36px; margin: -8px -16px 0; padding: 8px 16px 0;
   background: var(--surface); border-radius: 22px 22px 0 0;
   touch-action: none; cursor: grab;
@@ -996,7 +999,7 @@ body.typing .chat-page { height: calc(var(--vv-h, 100dvh) - var(--top-h)); }
   .person-panel.opening { animation: drawer-in 0.4s var(--ease); }
   .person-panel.leaving { animation: drawer-out 0.22s ease-in forwards; }
   .sheet-handle { display: none; }
-  .panel-top { top: 0; height: 0; margin: -18px -20px 0; padding: 18px 20px 0; border-radius: 20px 20px 0 0; cursor: default; touch-action: auto; }
+  .panel-top { top: -18px; height: 0; margin: -18px -20px 0; padding: 18px 20px 0; border-radius: 20px 20px 0 0; cursor: default; touch-action: auto; }
   .panel-close { top: 6px; right: 6px; }
   .tree-controls { bottom: 20px; left: 20px; }
   .tree-top { top: 16px; left: 20px; right: auto; width: 540px; }
